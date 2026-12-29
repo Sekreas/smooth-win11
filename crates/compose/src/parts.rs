@@ -183,6 +183,21 @@ impl Wave {
         let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
         self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
     }
+    /// Sway a little, until there is something to dance to. The compositor does that on its own.
+    pub fn sway(&self) -> Result<()> {
+        let c = self.props.Compositor()?;
+        let soft = c.CreateCubicBezierEasingFunction(v2(0.4, 0.0), v2(0.6, 1.0))?;
+        for (n, (high, ms)) in BAR.iter().zip([(0.45, 1100), (0.75, 870), (0.9, 1230), (0.65, 960), (0.4, 1340)]) {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            for (t, v) in [(0.0, 0.1), (0.5, high), (1.0, 0.1)] {
+                a.InsertKeyFrameWithEasingFunction(t, v, &soft)?;
+            }
+            a.SetDuration(span(Duration::from_millis(ms)))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            self.props.StartAnimation(n, &a)?;
+        }
+        Ok(())
+    }
     /// Loudness of each bar, 0–1; it is reached in `time`.
     pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;

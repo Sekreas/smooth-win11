@@ -71,7 +71,7 @@ pub fn draw(ui: &mut Ui) {
         let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
         // Where pointing does not choose, it still has to show what a click would hit.
-        s.glow = st.cfg.switcher.by_click.then_some(16.0);
+        s.glow = st.cfg.switcher.by_click.then_some(16.0 * st.cfg.look.corners / 100.0);
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);

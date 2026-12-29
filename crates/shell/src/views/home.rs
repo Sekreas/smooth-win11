@@ -10,6 +10,8 @@ use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
+/// The music card where it is alone.
+const PLAYER: f32 = 128.0;
 /// The list under the tabs, with three notifications in it, and with six.
 const LIST: f32 = 186.0;
 const LIST_MOST: f32 = 406.0;
@@ -109,11 +111,12 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
-    (W, PAD * 2.0 + 116.0 + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
+    // As high as the previews of the windows of an app.
+    (W, PAD * 2.0 + PLAYER + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
 }
 pub fn draw_player(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
-    media(ui, a.cut_top(116.0));
+    media(ui, a.cut_top(PLAYER));
     a.cut_top(10.0);
     if tab(ui.st) == Some(Tab::Lyrics) {
         match rows(ui.st, Tab::Lyrics) {
@@ -262,7 +265,7 @@ fn media(ui: &mut Ui, r: Rect) {
     });
     ui.wash(r, 18.0, tint, 0.07);
     let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
+    let cover = a.cut_left(92.0).center(92.0, 92.0);
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
@@ -345,7 +348,7 @@ fn media(ui: &mut Ui, r: Rect) {
 
 /// The volume of the program that plays, not of the computer.
 fn loudness(ui: &mut Ui, mut r: Rect, source: &str) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     let app = st.apps.iter().find(|a| a.id.eq_ignore_ascii_case(source));
     let windows = st.wins.iter().flat_map(|w| [w.aumid.as_str(), st.owner.get(&w.hwnd).map_or("", String::as_str)].map(|id| (id, w.exe.as_str())));
     let programs = windows.chain(app.map(|a| (a.id.as_str(), a.target.as_str())));
@@ -361,12 +364,7 @@ fn loudness(ui: &mut Ui, mut r: Rect, source: &str) {
     );
     icon.role = Role::Toggle(s.muted);
     let line = rect(r.x + 4.0, r.y, r.w - 10.0, r.h);
-    let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-    ui.p.fill(bar, 2.0, c.track);
-    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, c.dim);
-    ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, c.text);
-    let spot = ui.spot(line, &pair(tr("Volume"), &name), 0.0, Act::Slide(Slide::App(s.exe.clone())));
-    (spot.role, spot.glow, spot.value) = (Role::Slider, None, v);
+    let spot = ui.slider(line, v, &pair(tr("Volume"), &name), Slide::App(s.exe.clone()));
     spot.tip = Some(format!("{name}{}{}", smooth_core::i18n::comma(), super::bar::percent(v)));
 }
 
@@ -539,42 +537,87 @@ pub fn body(ui: &mut Ui) {
                 ui.text(words, r.inset(12.0, 0.0), size, weight, color);
             }
         }
-        Tab::Notes => {
-            let rows = st.note_rows();
-            if let Some(first) = rows.iter().position(|r| r.open) {
-                let n = rows.iter().filter(|r| r.open).count();
-                ui.plate(rect(a.x, a.y + first as f32 * h + 1.0, a.w, n as f32 * h - 2.0), 12.0, c.card);
-            }
-            for row in rows {
-                let n = &st.notes[row.i];
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                ui.spot(hit, &pair(n.whole_sender(), format!("{}. {}", n.title, n.body)), 12.0, Act::NoteOpen(n.id)).alt = super::note::about(st, n, false).unwrap_or(Act::None);
-                r.cut_left(8.0);
-                ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
-                r.cut_left(10.0);
-                let close = r.cut_right(30.0).center(28.0, 28.0);
-                if row.open || row.behind.is_empty() {
-                    ui.icon_button(close, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                } else {
-                    ui.icon_button(close, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(std::iter::once(n.id).chain(row.behind.iter().copied()).collect()));
-                }
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.headline(&n.title, n.source.as_deref(), rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0);
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                let mut words = rect(r.x, r.y + 25.0, r.w, 32.0);
-                if let Some(from) = row.group {
-                    let b = words.cut_right(60.0);
-                    let b = rect(b.x + 4.0, b.y + 3.0, 54.0, 24.0);
-                    let label = if row.open { tr("Only the newest") } else { tr("Show all of them") };
-                    ui.plate(b, 12.0, c.card);
-                    ui.p.icon(if row.open { g::UP } else { g::DOWN }, rect(b.right() - 24.0, b.y, 20.0, b.h), 10.0, c.dim);
-                    ui.right(&format!("+{}", row.behind.len()), rect(b.x, b.y, b.w - 26.0, b.h), 11.5, 600, c.dim);
-                    ui.spot(b, label, 12.0, Act::Unfold(from)).detail = n.app.clone();
-                }
-                ui.p.text(&body, words, smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
-            }
+        Tab::Notes => notes(ui, a),
+    }
+}
+/// The list of the notifications.
+pub fn notes(ui: &mut Ui, mut a: Rect) {
+    let (st, c, h) = (ui.st, ui.c, row_height(Tab::Notes));
+    let rows = st.note_rows();
+    if let Some(first) = rows.iter().position(|r| r.open) {
+        let n = rows.iter().filter(|r| r.open).count();
+        ui.plate(rect(a.x, a.y + first as f32 * h + 1.0, a.w, n as f32 * h - 2.0), 12.0, c.card);
+    }
+    for row in rows {
+        let n = &st.notes[row.i];
+        let mut r = a.cut_top(h);
+        let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
+        ui.spot(hit, &pair(n.whole_sender(), format!("{}. {}", n.title, n.body)), 12.0, Act::NoteOpen(n.id)).alt = super::note::about(st, n, false).unwrap_or(Act::None);
+        r.cut_left(8.0);
+        ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
+        r.cut_left(10.0);
+        let close = r.cut_right(30.0).center(28.0, 28.0);
+        if row.open || row.behind.is_empty() {
+            ui.icon_button(close, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+        } else {
+            ui.icon_button(close, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(std::iter::once(n.id).chain(row.behind.iter().copied()).collect()));
         }
+        ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
+        ui.headline(&n.title, n.source.as_deref(), rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0);
+        let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
+        let mut words = rect(r.x, r.y + 25.0, r.w, 32.0);
+        if let Some(from) = row.group {
+            let b = words.cut_right(60.0);
+            let b = rect(b.x + 4.0, b.y + 3.0, 54.0, 24.0);
+            let label = if row.open { tr("Only the newest") } else { tr("Show all of them") };
+            ui.plate(b, 12.0, c.card);
+            ui.p.icon(if row.open { g::UP } else { g::DOWN }, rect(b.right() - 24.0, b.y, 20.0, b.h), 10.0, c.dim);
+            ui.right(&format!("+{}", row.behind.len()), rect(b.x, b.y, b.w - 26.0, b.h), 11.5, 600, c.dim);
+            ui.spot(b, label, 12.0, Act::Unfold(from)).detail = n.app.clone();
+        }
+        ui.p.text(&body, words, smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+    }
+}
+
+/// The height without the list, and that of the list.
+fn notices_parts(st: &State, ctx: Ctx) -> (f32, f32) {
+    let n = st.note_rows().len();
+    let around = PAD * 2.0 + 32.0 + 10.0 + if n > 0 { 34.0 } else { 0.0 };
+    let list = if n > 0 { n as f32 * row_height(Tab::Notes) } else { 118.0 };
+    (around, list.min(LIST_MOST).min(crate::layout::room(st, ctx) - around))
+}
+pub fn notices_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let (around, list) = notices_parts(st, ctx);
+    (360.0, around + list)
+}
+/// The panel of the bell: the notifications and nothing else.
+pub fn notices(ui: &mut Ui) {
+    let (st, c, quiet) = (ui.st, ui.c, ui.st.cfg.alerts.do_not_disturb);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(32.0);
+    a.cut_top(10.0);
+    let b = head.cut_right(28.0).center(28.0, 28.0);
+    if quiet {
+        ui.p.fill(b, 9.0, c.accent);
+    } else {
+        ui.plate(b, 9.0, c.track);
+    }
+    ui.bell(b, 16.0, true, false, if quiet { c.on_accent } else { c.text });
+    let label = tr("Do not disturb");
+    let s = ui.spot(b, label, 9.0, Act::Set(std::rc::Rc::new(|c| c.alerts.do_not_disturb ^= true)));
+    s.role = Role::Toggle(quiet);
+    s.tip = Some(label.into());
+    ui.text(tr("Notifications"), head, 14.0, 600, c.text);
+    let n = st.note_rows().len();
+    if n > 0 {
+        ui.button(a.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
+        a.cut_bottom(6.0);
+        ui.out.body = Some((a, n as f32 * row_height(Tab::Notes)));
+    } else if st.notes_denied {
+        ui.empty(rect(a.x, a.y, a.w, a.h - 36.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+        ui.button(a.cut_bottom(32.0).center(160.0, 32.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+    } else {
+        ui.empty(a, g::BELL, tr("No notifications"), "");
     }
 }
 
@@ -720,7 +763,20 @@ mod tests {
 
     fn notes(n: u32) -> Vec<Note> {
         (1..=n)
-            .map(|id| Note { id, app: "Mail".into(), aumid: String::new(), title: "Hi".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false })
+            .map(|id| Note {
+                id,
+                app: "Mail".into(),
+                aumid: String::new(),
+                title: "Hi".into(),
+                body: String::new(),
+                at: 0,
+                face: None,
+                picture: None,
+                click: None,
+                source: None,
+                tray: None,
+                asks: false,
+            })
             .collect()
     }
 

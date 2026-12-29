@@ -65,7 +65,8 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 }
 /// Whether a panel that could grow out of an island opens beside the bar instead. Start can do so on its own.
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    // What is behind the arrow has no island of its own next to the clock.
+    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Widget(Island::Tray) && st.tray_beside_clock() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 /// The island that normally expands, even when the panel is set to float.
@@ -181,6 +182,8 @@ impl Side {
 #[derive(Default, Clone)]
 pub struct Shown {
     pub panel: Option<Panel>,
+    /// The settings, while another panel is open in front of them.
+    pub back: Option<Panel>,
     pub menu: Option<Panel>,
     pub tip: Option<Panel>,
     /// The colour preview outlives hover and the bar itself.
@@ -251,6 +254,8 @@ pub struct Overlay {
     menu: Option<Surface>,
     note: Option<Surface>,
     tip: Option<Surface>,
+    /// The sheet is behind what is open.
+    behind: bool,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
@@ -343,6 +348,7 @@ impl Overlay {
             menu: None,
             note: None,
             tip: None,
+            behind: false,
             cargo: None,
             target: None,
             leaving: vec![],
@@ -539,7 +545,8 @@ impl Overlay {
             for (i, s) in &self.bar {
                 // A panel, a message that reaches out of the strip and what hangs on the pointer have glass of their own.
                 let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
-                s.glass.bare(whole && flat, time)?;
+                // The line for the desktop needs none.
+                s.glass.bare(flat && (whole || *i == Island::ShowDesktop), time)?;
             }
         }
         Ok(())
@@ -581,6 +588,7 @@ impl Overlay {
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
+        let back = mine(&shown.back);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let card = self.card(st).map(|c| Panel { what: What::Note, monitor: self.m.id, from: layout::corner(st, self.ctx, c, views::size(st, &sh, self.ctx, &What::Note)) });
         // On a screen where its island is left out, a panel floats.
@@ -732,11 +740,17 @@ impl Overlay {
         let rect_of = |p: &Panel| place_of(st, &sh, cx.ctx, p, apps);
         // Start itself stays in the bar or the popover. Its folder gets the sheet above it.
         let mut sheet = floating(&panel, true);
+        self.behind = false;
+        if sheet.is_none() {
+            sheet = back;
+            self.behind = sheet.is_some();
+        }
         let mut folder_icon = None;
         if let Some(p) = panel.as_ref().filter(|p| p.what == What::Start) {
             if let Some(f) = st.start_folder() {
                 let from = grown.and_then(|(i, _)| self.island(i)).unwrap_or_else(|| rect_of(p));
                 sheet = Some(Panel { what: What::StartFolder(f.id), monitor: p.monitor, from });
+                self.behind = false;
             }
             // On close, the state no longer carries the id but the retiring sheet still does.
             let change = sheet.as_ref().map(|p| &p.what).xor(self.sheet.as_ref().map(|s| &s.what));
@@ -1064,6 +1078,11 @@ impl Overlay {
         self.edge.place(screen, Seat { at: from, len: to - from, off: 0.0, deep })
     }
 
+    /// Whether a point of the desktop is on an island, close to it, or between it and the edge.
+    pub fn over_island(&self, st: &State, (sx, sy): (i32, i32)) -> bool {
+        let (x, y) = self.desktop_point(sx, sy);
+        self.bar.iter().filter(|b| self.side.shows(b.0)).any(|(i, s)| s.rect.inset(-12.0, -12.0).contains(x, y) || self.to_the_edge(st, *i, s.rect).contains(x, y))
+    }
     /// The places whose list changed under its chrome since anyone asked.
     pub fn swapped(&mut self) -> Vec<Slot> {
         let mut out = vec![];
@@ -1123,7 +1142,7 @@ impl Overlay {
         if others.is_empty() {
             return if pinned { TrayDrop::Keep } else { TrayDrop::Pin(None) };
         }
-        let Some(tray) = self.surface(Slot::Bar(Island::Tray)).filter(|s| s.rect.inset(-14.0, -14.0).contains(x, y)) else { return TrayDrop::Keep };
+        let Some(tray) = self.surface(Slot::Bar(Island::Tray)).or_else(|| self.surface(Slot::Bar(Island::Status))).filter(|s| s.rect.inset(-14.0, -14.0).contains(x, y)) else { return TrayDrop::Keep };
         // The gap for the one on the pointer does not count.
         let along = |p: (f32, f32)| self.edge.turn(p).0 * if layout::mirrored(st) { -1.0 } else { 1.0 };
         let centres = tray.page.out.spots.iter().filter_map(|p| Some((p.drag.as_ref()?, along(p.r.offset(tray.rect.x, tray.rect.y).center_point())))).filter(|p| p.0 != key);
@@ -1131,10 +1150,20 @@ impl Overlay {
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
-        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note];
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
-        slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
+        let bar = |v: Vec<&(Island, Surface)>| v.into_iter().map(|b| Slot::Bar(b.0)).collect::<Vec<_>>();
+        let (open, rest) = (bar(open), bar(rest));
+        let mut slots = vec![Slot::Menu];
+        if self.behind {
+            slots.push(Slot::Pop);
+            slots.extend(&open);
+            slots.extend([Slot::Sheet, Slot::Note]);
+        } else {
+            slots.extend([Slot::Sheet, Slot::Pop, Slot::Note]);
+            slots.extend(&open);
+        }
+        slots.extend(rest);
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || {
@@ -1145,7 +1174,9 @@ impl Overlay {
                 // Out in the corner it is the button next to it that is meant.
                 let ((at, _), (len, deep)) = (self.edge.turn((x - f.rect.x, y - f.rect.y)), self.edge.turn((f.rect.w, f.rect.h)));
                 let inside = if self.edge.upright() { deep.min(views::bar::PILL_H) } else { deep } / 2.0;
-                let at = if (0.0..len).contains(&at) { at } else { at.clamp(inside, (len - inside).max(inside)) };
+                // At the end of the clock's island that is the line for the desktop.
+                let end = if i == Island::Status && st.desktop_joined(self.m.id) { views::bar::DESKTOP / 2.0 } else { inside.min(len / 2.0) };
+                let at = if (0.0..len).contains(&at) { at } else { at.clamp(end, len - end) };
                 let r = self.edge.place((f.rect.w, f.rect.h), Seat { at, off: inside, ..Default::default() });
                 Some((r.x, r.y))
             };
@@ -1192,6 +1223,11 @@ impl Overlay {
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
+        }
+    }
+    pub fn sway(&self) {
+        for (_, s) in &self.bar {
+            s.page.sway();
         }
     }
     pub fn has_wave(&self) -> bool {

@@ -101,6 +101,8 @@ struct Body {
     caret: Option<Caret>,
     /// The mark that shows how far down the list is.
     thumb: SpriteVisual,
+    /// It stays, see `Out::steady`.
+    steady: bool,
     /// The pointer is at it, so it stays in sight and can be dragged.
     held: bool,
     area: Rect,
@@ -160,6 +162,7 @@ impl Body {
             scroll: 0.0,
             centre: None,
             pushed: None,
+            steady: false,
             day,
             rtl: cx.st.rtl,
             out: Out::default(),
@@ -206,7 +209,7 @@ impl Body {
             if fresh {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
-                if self.limit() > 0.0 {
+                if self.limit() > 0.0 && !self.out.steady {
                     soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
@@ -214,6 +217,11 @@ impl Body {
         }
         if !self.pins.is_empty() || !self.out.pin_cells.is_empty() && cx.st.pin_drag.is_some() {
             self.moving_pins(cx, w)?;
+        }
+        if self.out.steady && (again || !self.steady) {
+            self.steady = true;
+            self.mark(k, None)?;
+            self.thumb.SetOpacity((self.limit() > 0.0) as u8 as f32)?;
         }
         match self.out.ring {
             Some((r, q)) => {
@@ -330,7 +338,11 @@ impl Body {
     /// Put the mark on the edge where lines end, as far down as the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
         let (y, h) = self.marked();
-        let w = if self.held { 6.0 } else { 3.0 };
+        let w = match (self.held, self.steady) {
+            (true, _) => 6.0,
+            (_, true) => 4.0,
+            _ => 3.0,
+        };
         self.thumb.SetSize(Vector2 { X: (w * k).round(), Y: h * k })?;
         let x = if self.rtl { 1.0 } else { self.area.w - w - 1.0 };
         glide(&self.thumb, (x * k).round(), y * k, spring)
@@ -378,7 +390,7 @@ impl Body {
     }
     /// Show for a moment where we are.
     fn glimpse(&self, cx: &Cx) -> Result<()> {
-        if self.held {
+        if self.held || self.steady {
             return Ok(());
         }
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
@@ -661,6 +673,9 @@ impl Page {
                             self.part_out(cx, w.2.visual.cast()?, soft)?;
                         }
                         let w = Wave::new(cx.gfx, r, c)?;
+                        if cx.st.dances() {
+                            w.sway()?;
+                        }
                         if soft {
                             fade(&w.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         }
@@ -933,6 +948,11 @@ impl Page {
             let _ = w.2.set(v, time);
         }
     }
+    pub fn sway(&self) {
+        if let Some(w) = &self.wave {
+            let _ = w.2.sway();
+        }
+    }
     pub fn has_wave(&self) -> bool {
         self.wave.is_some()
     }
@@ -1127,7 +1147,7 @@ impl Page {
         let Some(b) = &mut self.body else { return Ok(()) };
         b.held = on;
         b.mark(cx.scale, None)?;
-        fade(&b.thumb, None, on as u8 as f32, cx.motion.content_in(), Duration::ZERO)
+        fade(&b.thumb, None, (on || b.steady) as u8 as f32, cx.motion.content_in(), Duration::ZERO)
     }
     /// Scroll until the mark is at `top`.
     pub fn drag(&mut self, cx: &Cx, w: &What, top: f32) -> Result<()> {

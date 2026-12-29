@@ -36,6 +36,8 @@ pub enum What {
     Player,
     /// The whole month, which the clock can open.
     Calendar,
+    /// The notifications, for the bell.
+    Notices,
     Start,
     StartFolder(u32),
     Code,
@@ -474,6 +476,8 @@ pub struct Toast {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum To {
+    /// A screenshot, to draw on.
+    Shot(String),
     /// Whoever sent it.
     Sender,
     /// The same, but it only flashed.
@@ -557,6 +561,8 @@ pub struct Hint {
 
 /// How long paused music stays in the pill, where one can go on with it.
 const SILENCE: Duration = Duration::from_secs(300);
+/// The same where nothing is to be seen at rest. Between two songs it stays.
+const PAUSE: Duration = Duration::from_secs(3);
 
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
@@ -662,6 +668,8 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
+    /// The brightness or the volume in the quick settings, while the pointer is on it or drags it.
+    pub sliding: Option<Slide>,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     /// Not 0 while Windows saves energy, see `Ev::Saver`.
@@ -774,6 +782,8 @@ pub struct State {
     pub switch: Vec<isize>,
     /// The window under the pointer in the switcher.
     pub pointed: Option<isize>,
+    /// And among the previews of an app.
+    pub over: Option<isize>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -884,6 +894,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
+            sliding: None,
             net: Default::default(),
             battery: None,
             saver: 0,
@@ -961,6 +972,7 @@ impl State {
             wifi_forget: None,
             switch: vec![],
             pointed: None,
+            over: None,
             monitor: 0,
             main: 0,
             bars: vec![],
@@ -981,6 +993,11 @@ impl State {
             Animations::On => true,
             Animations::Off => false,
         }
+    }
+    /// Whether the bars next to a song move. They are small and say that it plays, so only our own settings can stop them,
+    /// and not those of Windows.
+    pub fn dances(&self) -> bool {
+        self.track.as_ref().is_some_and(|t| t.playing) && self.cfg.look.animations != Animations::Off && self.cfg.look.saving != Saving::Always
     }
     /// Whether to go easy on the battery: calm, with the wallpaper as glass, and nothing that keeps moving.
     pub fn saving(&self) -> bool {
@@ -1203,8 +1220,25 @@ impl State {
     }
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
-        let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        let (key, tray, desktop) = (self.key(monitor), self.tray_joined(monitor), self.desktop_joined(monitor));
+        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !(tray && *i == Island::Tray || desktop && *i == Island::ShowDesktop))
+    }
+    /// Whether the tray icons are in the island of the clock, as in the taskbar of Windows. In another row they have their own.
+    pub fn tray_joined(&self, monitor: isize) -> bool {
+        self.with_clock(Island::Tray, monitor)
+    }
+    /// And the button for the desktop, which is the end of that island then.
+    pub fn desktop_joined(&self, monitor: isize) -> bool {
+        self.with_clock(Island::ShowDesktop, monitor)
+    }
+    fn with_clock(&self, i: Island, monitor: isize) -> bool {
+        let (bar, key) = (&self.cfg.bar, self.key(monitor));
+        bar.zone(i).is_some() && bar.zone(i) == bar.zone(Island::Status) && bar.is_on(i, key) && bar.is_on(Island::Status, key)
+    }
+    /// The same for all screens that leave neither of them out.
+    pub fn tray_beside_clock(&self) -> bool {
+        let zone = self.cfg.bar.zone(Island::Tray);
+        zone.is_some() && zone == self.cfg.bar.zone(Island::Status)
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -1326,7 +1360,8 @@ impl State {
     pub fn pill_below(&self, monitor: isize) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor) && self.cfg.alerts.card == Corner::Off);
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+        // On a card in the corner it has more room.
+        let shot = self.shot.map(|s| s.until).filter(|t| *t > now && self.cfg.alerts.card == Corner::Off);
         if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot
@@ -1374,7 +1409,8 @@ impl State {
     }
     /// When silent music leaves the pill to what the user has chosen to see there. The greeting has always waited for its end.
     pub fn gives_way(&self) -> Option<Instant> {
-        self.silent.filter(|_| self.cfg.pill.at_rest != AtRest::Greeting).map(|t| t + SILENCE)
+        let wait = if self.cfg.pill.at_rest == AtRest::Nothing { PAUSE } else { SILENCE };
+        self.silent.filter(|_| self.cfg.pill.at_rest != AtRest::Greeting).map(|t| t + wait)
     }
     /// What the pill of an upright bar tells in full once, and then in short. `None`: nothing, or something that says so itself.
     pub fn pill_news(&self) -> Option<String> {
@@ -1551,6 +1587,7 @@ pub mod tests {
             body: body.into(),
             at,
             face: None,
+            picture: None,
             click: None,
             source: None,
             asks: false,
@@ -1637,8 +1674,20 @@ pub mod tests {
     #[test]
     fn a_stale_notification_click_cannot_open_a_different_toast() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let note =
-            |id| os::notify::Note { id, app: String::new(), aumid: String::new(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let note = |id| os::notify::Note {
+            id,
+            app: String::new(),
+            aumid: String::new(),
+            title: String::new(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            picture: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
         st.notes.push(note(1));
         st.toast = Some(Toast { note: note(2), until: Instant::now(), to: To::Sender });
         assert_eq!(st.note(1), Some(&note(1)));
@@ -1670,7 +1719,20 @@ pub mod tests {
     #[test]
     fn news_is_in_the_pill_or_on_a_card() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let note = os::notify::Note {
+            id: 1,
+            app: "a".into(),
+            aumid: String::new(),
+            title: "b".into(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            picture: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
         st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
         assert!(st.pill(1) == Pill::Toast && st.card(1).is_none());
         st.cfg.alerts.card = Corner::TopRight;
@@ -1790,7 +1852,13 @@ pub mod tests {
         st.cfg.pill.at_rest = AtRest::Nothing;
         assert!(st.pill_away(0));
         st.silent = ago(20);
+        assert!(st.pill_away(0), "it goes soon after the music");
+        st.silent = ago(1);
         assert_eq!((st.pill(0), st.pill_away(0)), (Pill::Media, false));
+        st.cfg.pill.at_rest = AtRest::Dot;
+        st.silent = ago(20);
+        assert_eq!(st.pill(0), Pill::Media);
+        st.cfg.pill.at_rest = AtRest::Nothing;
         st.track = None;
         assert!(st.pill_away(0));
         st.volume_until = Some(Instant::now() + Duration::from_secs(60));

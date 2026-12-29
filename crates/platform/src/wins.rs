@@ -240,6 +240,29 @@ pub fn icon(h: isize) -> Option<Pixels> {
     own.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().find_map(|i| read(of_class(i)))).map(image::trim)
 }
 
+/// How wide a window is for its height, also while it is minimized. `None`: it is gone.
+pub fn shape(h: isize) -> Option<f32> {
+    unsafe {
+        let w = hwnd(h);
+        let mut r = RECT::default();
+        if IsIconic(w).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            GetWindowPlacement(w, &mut p).ok()?;
+            r = p.rcNormalPosition;
+            if p.flags.contains(WPF_RESTORETOMAXIMIZED) {
+                // It comes back as large as its screen.
+                let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut i).as_bool() {
+                    r = i.rcWork;
+                }
+            }
+        } else {
+            GetWindowRect(w, &mut r).ok()?;
+        }
+        let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+        (w > 0.0 && h > 0.0).then(|| w / h)
+    }
+}
 pub fn monitor_of(h: isize) -> isize {
     id_of(unsafe { MonitorFromWindow(hwnd(h), MONITOR_DEFAULTTONEAREST) })
 }

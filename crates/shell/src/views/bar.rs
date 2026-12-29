@@ -19,6 +19,12 @@ use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
+/// How round what lights up on the bar is, how high, and how wide for an app.
+const LIT: f32 = 10.0;
+const LIT_H: f32 = H - 4.0;
+const LIT_W: f32 = SLOT - 2.0;
+/// How long the button for the desktop is: only a line, as at the end of the taskbar of Windows.
+pub const DESKTOP: f32 = 20.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
@@ -135,7 +141,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let (sh, upright) = (ui.p.shared(), st.cfg.bar.edge.upright());
     if let Some(whole) = whole(st, i, ctx.monitor) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), (a.w, a.h)), whole.1);
+        let s = ui.spot(a, &whole.0, 0.0, whole.1);
+        s.glow = Some(super::radius(st, &What::Island(i), (a.w, a.h)));
         let toast = st.toast.as_ref().filter(|_| i == Island::Pill && st.pill(ctx.monitor) == Pill::Toast);
         s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
         s.detail = detail(st, i, ctx.monitor);
@@ -395,7 +402,7 @@ pub fn net_glyph(st: &State) -> char {
     }
 }
 pub fn volume_glyph(st: &State) -> char {
-    if st.sound.muted {
+    if st.sound.muted || st.sound.device.is_empty() {
         g::MUTE
     } else {
         loud(st.sound.volume)
@@ -476,6 +483,7 @@ pub fn status(st: &State) -> Vec<String> {
         Symbol::Network if st.net.flight => Some([tr("Airplane mode"), &st.net.name].join(" ").trim_end().to_string()),
         Symbol::Network if st.net.name.is_empty() => Some(tr("Not connected").to_string()),
         Symbol::Network => Some(st.net.name.clone()),
+        Symbol::Sound if st.sound.device.is_empty() => Some(tr("No output").to_string()),
         Symbol::Sound if st.sound.muted => Some(tr("Muted").to_string()),
         Symbol::Sound => Some(format!("{} {}", tr("Volume"), percent(st.sound.volume))),
         Symbol::Battery => st.battery.as_ref().map(|b| smooth_core::i18n::percent(b.percent) + comma() + &super::quick::battery(b)),
@@ -522,8 +530,8 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let edge = edge(st);
     f.gap(5.0);
     if others {
-        f.add(28.0, |ui, r| {
-            let q = cell(r, edge, 28.0, 32.0);
+        f.add(32.0, |ui, r| {
+            let q = cell(r, edge, 32.0, H - 4.0);
             // To where they open.
             let way = match edge {
                 Edge::Bottom => g::UP,
@@ -531,8 +539,8 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
                 Edge::Left => g::RIGHT,
                 Edge::Right => g::LEFT,
             };
-            ui.p.icon(way, q, 11.0, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray))).alt = Act::Open(What::Quick(Quick::Tray));
+            ui.p.icon(way, q, 14.0, ui.c.text);
+            ui.spot(q, tr("In the background"), LIT, Act::Toggle(What::Widget(Island::Tray))).alt = Act::Open(What::Quick(Quick::Tray));
         });
     }
     for &i in &pins[..visible] {
@@ -545,7 +553,10 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Quick(Quick::Main)));
         });
     }
-    f.gap(5.0);
+    // In the island of the clock the next button begins right here.
+    if !st.tray_joined(ctx.monitor) {
+        f.gap(5.0);
+    }
 }
 
 /// What a virtual desktop is called.
@@ -619,6 +630,28 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
 }
 
+/// The button for the desktop: only a line.
+fn desktop_line(ui: &mut Ui, r: Rect) {
+    ui.p.fill(cell(r, edge(ui.st), 2.0, 16.0), 1.0, ui.c.dim);
+}
+/// The end of the island of the clock, which can be the button for the desktop.
+fn end(f: &mut Flow, st: &State, ctx: Ctx) {
+    if !st.desktop_joined(ctx.monitor) {
+        return f.gap(6.0);
+    }
+    let down = f.down;
+    f.add(DESKTOP, |ui, r| {
+        // Close to the bell, and all from there to the end can be clicked.
+        let (x, y) = if down { (0.0, -1.0) } else { (-1.0, 0.0) };
+        desktop_line(ui, r.offset(x, y));
+        let name = super::settings::island_name(Island::ShowDesktop);
+        let lit = if down { rect(2.0, r.y, r.w - 4.0, r.h - 5.0) } else { rect(r.x, 2.0, r.w - 5.0, r.h - 4.0) };
+        let s = ui.spot(lit, name, LIT, Act::ShowDesktop);
+        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.tip = Some(name.into());
+    });
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -628,9 +661,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Desktops => return desks(f, st),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        Island::ShowDesktop => return f.add(DESKTOP, |ui, r| desktop_line(ui, r)),
         Island::Status => {
-            f.gap(6.0);
+            if st.tray_joined(ctx.monitor) {
+                tray(f, st, ctx);
+            }
+            if f.x == 0.0 {
+                f.gap(6.0);
+            }
+            let start = f.x;
             let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
@@ -638,9 +677,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(side);
                 draw(f);
                 f.gap(side);
-                let r = f.since(from, 4.0);
+                // They meet, so that the light goes from one straight to the next.
+                let r = f.since(from, 2.0);
                 if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
+                    let s = ui.spot(r, label, LIT, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                     s.tip = tip;
@@ -688,7 +728,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             // Wi-Fi can stay on in airplane mode, and then nothing else would tell.
                             (Symbol::Network, _) if st.net.flight => f.icon(g::AIRPLANE, 15.0, c.text),
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
-                            (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
+                            (Symbol::Sound, _) => f.add(15.0 + 2.0, |ui, r| ui.volume(volume_glyph(st), r, 15.0, if st.sound.device.is_empty() { c.faint } else { c.text })),
                             (Symbol::Battery, Some(b)) => {
                                 f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
                                 let low = b.percent <= Status::LOW && !b.plugged;
@@ -710,9 +750,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // All of a date in numbers is too long for an upright bar.
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
             // With everything hidden there would be no island left to click on.
-            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
+            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == start;
             if !clock && date.is_empty() {
-                f.gap(6.0);
+                end(f, st, ctx);
                 return;
             }
             let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
@@ -726,10 +766,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     return f.text(&date, 13.0, 400, c.dim);
                 }
                 if st.cfg.status.two_lines && !date.is_empty() {
-                    let w = f.wide(&date, 11.0, 400).max(f.wide(&time, 12.5, 600)).max(f.wide(&like, 12.5, 600)).ceil() + 1.0;
+                    // Both alike and at the right, as in the taskbar of Windows.
+                    let w = [&date, &time, &like].into_iter().map(|t| f.wide(t, 12.0, 400)).fold(0.0, f32::max).ceil() + 1.0;
                     return f.add(w, |ui, r| {
-                        ui.center(&time, rect(r.x, r.cy() - 16.0, r.w, 17.0), 12.5, 600, c.text);
-                        ui.center(&date, rect(r.x, r.cy() + 1.0, r.w, 14.0), 11.0, 400, c.dim);
+                        ui.right(&time, rect(r.x, r.cy() - 16.0, r.w, 16.0), 12.0, 400, c.text);
+                        ui.right(&date, rect(r.x, r.cy(), r.w, 16.0), 12.0, 400, c.text);
                     });
                 }
                 if !date.is_empty() {
@@ -738,7 +779,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.sized(&time, &like, 13.5, 600, c.text);
             });
-            f.gap(6.0);
+            let (n, quiet) = (st.unread(), st.cfg.alerts.do_not_disturb);
+            let says = if quiet { tr("Do not disturb") } else { tr("Notifications") };
+            let detail = if n > 0 { n.to_string() } else { String::new() };
+            chunk(f, tr("Notifications"), detail, Some(says.into()), Act::Toggle(What::Notices), &mut |f| {
+                f.add(19.0, |ui, r| ui.bell(r, 18.0, quiet, n > 0, if n > 0 { c.accent } else { c.text }));
+            });
+            end(f, st, ctx);
             return;
         }
         _ => {}
@@ -1030,14 +1077,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let start = st.cfg.bar.start_button;
     if start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
         f.add(SLOT, |ui, r| {
-            let a = cell(r, edge, 36.0, 32.0);
+            let a = cell(r, edge, LIT_W, LIT_H);
             let draw = match start {
                 StartButton::Squares => Drawn::Squares,
                 StartButton::Picture => st.cfg.bar.icons.get(START).and_then(|p| st.icon(p)).map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0)),
                 _ => Drawn::Mark,
             };
             ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, badge: None, magnify: true });
-            let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+            let s = ui.spot(a, tr("Start"), LIT, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::System));
             s.pic = Some(START.into());
         });
@@ -1058,8 +1105,15 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 ui.text(&name, rect(r.right() - 2.0, r.y, title - 6.0, r.h), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
             }
             let alert = st.alert(t);
+            if t.windows.len() > 1 && st.cfg.bar.marks != Marks::None {
+                // Two cards, one behind the other, as Windows shows several windows.
+                let whole = cell(r, edge, LIT_W, LIT_H);
+                let card = rect(whole.x, whole.y, whole.w - 3.0, whole.h);
+                ui.p.fill(card.offset(3.0, 0.0), LIT, c.card);
+                ui.p.fill(card, LIT, c.card);
+            }
             let open = if t.windows.is_empty() || key != t.id { String::new() } else { comma().to_string() + &plural(t.windows.len() as u64, "window", "windows") };
-            let s = ui.spot(cell(all, edge, SLOT + title - 4.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            let s = ui.spot(cell(all, edge, LIT_W + title, LIT_H), &format!("{name}{open}"), LIT, act);
             s.alt = menu;
             let progress = st.progress(t);
             let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
@@ -1080,7 +1134,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             };
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
             if alert {
-                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
+                ui.p.fill(cell(r, edge, LIT_W, LIT_H), LIT, c.warn.alpha(0.22));
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -1119,13 +1173,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(cell(r, edge, LIT_W, LIT_H), tr("More apps"), LIT, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     if st.cfg.bar.recycle_bin {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::DELETE, r, 18.0, c.dim);
-            let s = ui.spot(cell(r, edge, 38.0, 34.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
+            let s = ui.spot(cell(r, edge, LIT_W, LIT_H), tr("Recycle Bin"), LIT, Act::Url(BIN.into()));
             s.alt = Act::Open(What::Menu(Menu::RecycleBin));
             s.tip = st.cfg.bar.labels.then(|| tr("Recycle Bin").into());
         });
@@ -1300,22 +1354,23 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             });
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
+            // With the picture and the wave 230 at most.
+            let shown = w.clamp(60.0, 132.0);
             let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys) else {
                 if singing(st) {
                     f.add(LYRIC.min(ctx.w * 0.16), |ui, r| sung(ui, st, t, r));
                 } else {
                     f.add(shown, |ui, r| song(ui, st, t, r));
                 }
-                f.gap(14.0);
+                f.gap(10.0);
                 f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-                f.gap(16.0);
+                f.gap(14.0);
                 return;
             };
             // The keys take the place of the wave, and what else they need from the title. If too little is left of that, all of it.
             let room = keys.width - COVER;
             let left = room - 3.0 * KEY - 14.0;
-            let step = if left >= 84.0 {
+            let step = if left >= 70.0 {
                 f.add(left, |ui, r| song(ui, st, t, r));
                 f.gap(6.0);
                 KEY
@@ -1449,7 +1504,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     *v
                 }
                 None => {
-                    f.icon(volume_glyph(st), 16.0, c.text);
+                    f.add(16.0 + 2.0, |ui, r| ui.volume(volume_glyph(st), r, 16.0, c.text));
                     if st.sound.muted {
                         0.0
                     } else {

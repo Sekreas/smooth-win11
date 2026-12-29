@@ -106,6 +106,21 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
+/// The large picture that comes with it, if it is a file on this PC: a photo somebody sent, or a screenshot.
+pub fn picture(xml: &str) -> Option<String> {
+    let mut rest = xml;
+    while let Some(i) = rest.find("<image") {
+        rest = &rest[i + 6..];
+        let tag = &rest[..end_of_tag(rest)?];
+        if !attr(tag, "placement").is_some_and(|p| p.eq_ignore_ascii_case("appLogoOverride")) {
+            if let Some(path) = attr(tag, "src").and_then(|s| file(&s)) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
 /// Whether it waits for an answer, as a call, an alarm and a reminder do. That takes its buttons.
 pub fn asks(xml: &str) -> bool {
     head(xml).and_then(|t| attr(t, "scenario")).is_some_and(|s| ["alarm", "reminder", "incomingCall"].iter().any(|a| s.eq_ignore_ascii_case(a)))
@@ -288,6 +303,12 @@ mod tests {
     fn puts_those_of_one_sender_together() {
         assert_eq!(groups(&["mail", "build", "mail", "build", "build", "clock"]), [vec![0, 2], vec![1, 3, 4], vec![5]]);
         assert!(groups::<&str>(&[]).is_empty());
+    }
+    #[test]
+    fn finds_the_large_picture() {
+        let xml = r#"<toast><visual><binding><image placement="appLogoOverride" src="C:\a\face.png"/><image src="https://example.org/x.png"/><image placement="hero" src="file:///C:/b/photo%201.png"/></binding></visual></toast>"#;
+        assert_eq!(picture(xml).as_deref(), Some(r"C:\b\photo 1.png"));
+        assert_eq!(picture(r#"<image placement="appLogoOverride" src="C:\a.png"/>"#), None);
     }
     #[test]
     fn knows_what_waits_for_an_answer() {

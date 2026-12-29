@@ -188,8 +188,8 @@ pub fn useful(st: &State, t: Tile) -> bool {
 fn tiles(st: &State, wide: bool) -> Vec<Tile> {
     st.cfg.quick.tiles.iter().copied().filter(|t| t.wide() == wide && useful(st, *t)).collect()
 }
-const WIDE: (usize, f32) = (2, 62.0);
-const SMALL: (usize, f32) = (4, 66.0);
+const WIDE: (usize, f32) = (2, 48.0);
+const SMALL: (usize, f32) = (4, 56.0);
 /// What so many tiles take up, with the gap below them.
 fn tiles_height(n: usize, (cols, h): (usize, f32)) -> f32 {
     match n.div_ceil(cols) {
@@ -199,9 +199,9 @@ fn tiles_height(n: usize, (cols, h): (usize, f32)) -> f32 {
 }
 fn small_height(st: &State) -> f32 {
     let h = tiles_height(tiles(st, false).len(), SMALL);
-    // The mixer takes their place, and has to fit into it.
+    // The mixer takes their place, and shows up to five programs at once.
     if st.mixer {
-        h.max(tiles_height(8, SMALL))
+        h.max(28.0 + session_height(st).min(5.0 * SESSION) + 12.0)
     } else {
         h
     }
@@ -227,7 +227,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
+            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * (LEVEL + 4.0) + 6.0 + small_height(st) + drives_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
@@ -295,24 +295,24 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
     if on {
-        ui.chosen(r, 17.0, 0.24);
+        ui.chosen(r, 12.0, 0.24);
     } else {
-        ui.plate(r, 17.0, c.card);
+        ui.plate(r, 12.0, c.card);
     }
     // Some have nothing to switch and only lead further.
     let role = if matches!(act, Act::Open(_) | Act::Url(_)) { Role::Button } else { Role::Toggle(on) };
-    let s = ui.spot(r, &pair(title, sub), 17.0, act);
+    let s = ui.spot(r, &pair(title, sub), 12.0, act);
     s.role = role;
     s.alt = page(t);
-    let mut a = r.inset(11.0, 0.0);
-    let i = a.cut_left(36.0).center(36.0, 36.0);
-    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-    ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
+    let mut a = r.inset(9.0, 0.0);
+    let i = a.cut_left(30.0).center(30.0, 30.0);
+    ui.p.circle(i.cx(), i.cy(), 15.0, if on { c.accent } else { c.track });
+    ui.p.icon(glyph, i, 14.0, if on { c.on_accent } else { c.text });
     a.cut_left(10.0);
     if let Some(m) = more {
         let b = a.cut_right(22.0);
         ui.p.icon(g::RIGHT, b, 11.0, c.dim);
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &pair(title, tr("more")), 17.0, m);
+        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &pair(title, tr("more")), 12.0, m);
     }
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
     ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
@@ -321,19 +321,27 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
 fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
+    // The button has only the icon, and its name stands below.
+    let b = rect(r.x, r.y, r.w, 36.0);
     if lit {
-        ui.p.fill(r, 15.0, c.accent);
+        ui.p.fill(b, 10.0, c.accent);
     } else {
-        ui.plate(r, 15.0, c.card);
+        ui.plate(b, 10.0, c.card);
     }
-    ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
-    let name = rect(r.x + 2.0, r.bottom() - 25.0, r.w - 4.0, 16.0);
+    let ink = if lit { c.on_accent } else { c.text };
+    if t == Tile::Quiet {
+        // The same one as next to the clock.
+        ui.bell(b, 18.0, true, false, ink);
+    } else {
+        ui.p.icon(glyph, b, 16.0, ink);
+    }
+    let name = rect(r.x + 2.0, r.bottom() - 17.0, r.w - 4.0, 16.0);
     // The same name as in the settings, or a shorter one where a language has no room for it.
     let short = if label == tr("Do not disturb") && ui.p.measure(label, 10.8, 400) > name.w { tr("Quiet") } else { label };
     // Some languages need a little more room. Smaller letters are a little wider in proportion.
     let size = (10.8 * (name.w - 1.0) / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
-    ui.center(short, name, size, 400, if lit { c.on_accent } else { c.dim });
-    let s = ui.spot(r, label, 15.0, act);
+    ui.center(short, name, size, 400, c.text);
+    let s = ui.spot(r, label, 10.0, act);
     s.alt = page(t);
     if let Some(v) = on {
         s.role = Role::Toggle(v);
@@ -381,7 +389,7 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::Sound => {
             let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
             let glyph = if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER };
-            wide(ui, r, t, glyph, tr("Sound"), out.map_or(tr("No output"), |d| &d.name), !st.sound.muted && out.is_some(), Act::Mute, Some(open(Quick::Sound)));
+            wide(ui, r, t, glyph, tr("Sound"), out.map_or(tr("No output"), |d| &d.name), !st.sound.muted && out.is_some(), open(Quick::Sound), Some(open(Quick::Sound)));
         }
         Tile::Power => {
             let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
@@ -443,18 +451,20 @@ fn small_tiles(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// What a slider is set to, at its end. The filled part may reach into the text, which changes its colour there.
-fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
-    if !ui.st.cfg.quick.percent {
-        return;
+/// How high the rows for the brightness and the volume are.
+const LEVEL: f32 = 30.0;
+
+/// A slider, and above its knob what it is set to while somebody points at it.
+fn level<'a>(ui: &'a mut Ui, r: Rect, v: f32, label: &str, slide: Slide) -> &'a mut Spot {
+    let (v, says) = (v.clamp(0.0, 1.0), ui.st.sliding.as_ref() == Some(&slide));
+    if says {
+        let text = ((v * 100.0).round() as u32).to_string();
+        let w = (ui.p.measure(&text, 13.0, 400) + 16.0).max(28.0);
+        let bubble = rect(knob(r, v) - w / 2.0, r.cy() - 40.0, w, 28.0);
+        ui.p.fill(bubble, 6.0, ui.opaque());
+        ui.center(&text, bubble, 13.0, 400, ui.c.text);
     }
-    let (mut rest, c) = (r, ui.c);
-    let full = rest.cut_left(r.h + (r.w - r.h) * v.clamp(0.0, 1.0));
-    for (part, ink) in [(full, c.on_accent), (rest, c.text)] {
-        ui.p.clip(part);
-        ui.right(text, r.inset(14.0, 0.0), 12.5, 600, ink);
-        ui.p.unclip();
-    }
+    ui.slider(r, v, label, slide)
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {
@@ -469,17 +479,31 @@ fn main(ui: &mut Ui, mut a: Rect) {
         area.cut_top(8.0);
     }
     if let Some(s) = brightness(st, ui.ctx) {
-        let r = a.cut_top(38.0);
-        ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
-        level(ui, r, s.level, &percent(s.level));
-        a.cut_top(10.0);
+        let mut r = a.cut_top(LEVEL);
+        // As long as the one below, which has a button at its end.
+        r.cut_right(LEVEL + 6.0);
+        ui.p.icon(g::SUN, r.cut_left(LEVEL), 16.0, c.text);
+        r.cut_left(6.0);
+        level(ui, r, s.level, tr("Brightness"), Slide::Brightness(s.monitor));
+        a.cut_top(4.0);
     }
-    let mut volume = a.cut_top(38.0);
-    let button = volume.cut_right(38.0);
+    let mut volume = a.cut_top(LEVEL);
+    let button = volume.cut_right(LEVEL);
     volume.cut_right(6.0);
     let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
-    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
-    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
+    let (sign, label) = (volume.cut_left(LEVEL), if st.sound.muted { tr("Unmute") } else { tr("Mute") });
+    volume.cut_left(6.0);
+    if st.sound.device.is_empty() {
+        // Nothing to be heard on, so nothing to turn either.
+        ui.volume(volume_glyph(st), sign, 16.0, c.faint);
+        ui.no_slider(volume);
+    } else {
+        ui.volume(volume_glyph(st), sign, 16.0, c.text);
+        let s = ui.spot(sign, label, 8.0, Act::Mute);
+        s.role = Role::Toggle(st.sound.muted);
+        s.tip = Some(label.into());
+        level(ui, volume, loud, tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
+    }
     a.cut_top(10.0);
 
     let label = tr("Volume mixer");
@@ -516,9 +540,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);
-    ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, battery_color(b, &c, c.text));
         foot.cut_left(6.0);
@@ -876,17 +898,21 @@ fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): 
     }
 }
 
+const SESSION: f32 = 56.0;
 fn session_height(st: &State) -> f32 {
-    st.sound.sessions.len().max(1) as f32 * 56.0
+    st.sound.sessions.len().max(1) as f32 * SESSION
 }
 
 fn sessions(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    ui.out.steady = true;
+    // Next to them is the mark of how far the list has got.
+    a.cut_right(12.0);
     if st.sound.sessions.is_empty() {
         ui.text(tr("Nothing is playing"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
     }
     for s in &st.sound.sessions {
-        let mut r = a.cut_top(56.0).inset(4.0, 2.0);
+        let mut r = a.cut_top(SESSION).inset(4.0, 2.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
         let i = r.cut_left(32.0).center(30.0, 30.0);
         if s.exe.is_empty() {
@@ -901,14 +927,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         ui.text(&name, top, 12.5, 600, c.text);
         let line = r.cut_top(18.0);
         let v = if s.muted { 0.0 } else { s.volume };
-        let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
-        ui.p.fill(b, 3.0, c.track);
-        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
-        ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
-        let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
-        s.role = Role::Slider;
-        s.glow = None;
-        s.value = v;
+        ui.slider(line, v, &name, Slide::App(s.exe.clone()));
     }
 }
 
@@ -931,7 +950,7 @@ mod tests {
         assert!(matches!(device(&st, &phones), Some(Act::Device(_, true))));
     }
     #[test]
-    fn mixer_keeps_volume_and_tray_in_place() {
+    fn mixer_has_room_for_five() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
@@ -940,7 +959,7 @@ mod tests {
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 56.0);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
-        assert_eq!(size(&st, ctx, Quick::Main), closed);
+        assert_eq!(size(&st, ctx, Quick::Main).1 - closed.1, 28.0 + 5.0 * SESSION + 12.0 - tiles_height(tiles(&st, false).len(), SMALL));
         assert_eq!(session_height(&st), 560.0);
     }
     #[test]
@@ -961,6 +980,7 @@ mod tests {
         let easel = Easel::new();
         let mut st = state();
         st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: None });
+        st.sound.device = "speakers".into();
         let ctx = screen(1080.0);
         for n in 0..=Tile::ALL.len() {
             st.cfg.quick.tiles = Tile::ALL[..n].to_vec();

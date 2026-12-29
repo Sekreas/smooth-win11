@@ -44,8 +44,8 @@ pub enum Grab {
         pin: Option<Tile>,
         take: Option<u64>,
     },
-    /// The slider and its box, and whether it is one of the thick ones.
-    Slide(Slide, Rect, bool),
+    /// The slider and its box.
+    Slide(Slide, Rect),
     Text(Field, Slot),
     /// A list by the mark at its edge, and how far down the mark.
     Scroll(Slot, f32),
@@ -178,7 +178,8 @@ impl App {
             let at = self.screens[n].along(self.last);
             self.screens[n].touched(self.motion, at);
         }
-        self.after(Tick::Reveal, 30);
+        // Long enough that a pointer on its way to a button near the edge does not call it.
+        self.after(Tick::Reveal, 200);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
@@ -243,7 +244,7 @@ impl App {
                         self.feel(n, slot, place, None);
                         self.point(n, None);
                         self.grab = Grab::Tray;
-                        self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray), to: TrayDrop::Keep });
+                        self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray) || slot == Slot::Bar(Island::Status) && self.is_island(n, slot), to: TrayDrop::Keep });
                         self.dirty |= topic::TRAY;
                         self.drag_tray();
                     }
@@ -269,9 +270,9 @@ impl App {
                     _ => {}
                 }
             }
-            Grab::Slide(s, r, thick) => {
-                let (s, r, thick) = (s.clone(), *r, *thick);
-                self.slide(&s, r, thick, x);
+            Grab::Slide(s, r) => {
+                let (s, r) = (s.clone(), *r);
+                self.slide(&s, r, x);
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -572,6 +573,28 @@ impl App {
         self.shown.tip = tip.zip(now).map(|(p, (t, from))| Panel { what: What::Tip(t), from, ..p });
         true
     }
+    /// The volume and the brightness say what they are set to while the pointer is there.
+    pub fn point_at_level(&mut self) {
+        let spot = self.hover.and_then(|(win, slot, place)| self.screens[self.index(win)?].spot(slot, place?));
+        let now = spot.and_then(|(s, _)| match &s.act {
+            Act::Slide(s @ (Slide::Volume | Slide::Brightness(_))) => Some(s.clone()),
+            _ => None,
+        });
+        if self.st.sliding != now {
+            self.st.sliding = now;
+            self.dirty |= topic::SOUND;
+        }
+    }
+    /// The preview under the pointer has a button to close its window.
+    pub fn point_at_preview(&mut self) {
+        let among = matches!(self.panel(), Some(What::Windows(_))) && matches!(self.hover, Some((_, Slot::Pop, _)));
+        let spot = self.hover.filter(|_| among).and_then(|(win, slot, place)| self.screens[self.index(win)?].spot(slot, place?));
+        let now = spot.and_then(|(s, _)| window_of(&s.act));
+        if self.st.over != now {
+            self.st.over = now;
+            self.dirty |= topic::APPS;
+        }
+    }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
         let Some((win, slot, Some(place))) = self.hover else { return };
@@ -663,6 +686,12 @@ impl App {
                 return self.leave_menu();
             }
         }
+        // The settings behind another panel come forward again, and that one goes.
+        if self.shown.back.is_some() && matches!(hit, Some((Slot::Sheet, _))) && self.st.start_folder.is_none() {
+            let before = self.before;
+            self.close(false);
+            self.before = before;
+        }
         if beside(self.panel(), hit) {
             self.end_switch(true);
             win::capture(Some(h));
@@ -736,9 +765,8 @@ impl App {
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
-                let thick = spot.r.h > 26.0;
-                self.slide(s, r, thick, x);
-                Grab::Slide(s.clone(), r, thick)
+                self.slide(s, r, x);
+                Grab::Slide(s.clone(), r)
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
@@ -751,7 +779,7 @@ impl App {
                 }
                 self.feel(n, slot, place, Some((x, y)));
                 // Next to its icons the island of the tray is taken itself. What is below them is the edge of the screen and counts as the icon.
-                let beside = slot == Slot::Bar(Island::Tray) && r.contains(x, y) && !r.center(24.0, 24.0).contains(x, y);
+                let beside = (slot == Slot::Bar(Island::Tray) || slot == Slot::Bar(Island::Status) && self.is_island(n, slot)) && r.contains(x, y) && !r.center(24.0, 24.0).contains(x, y);
                 let drag = spot.drag.clone().filter(|_| !beside);
                 let pin = match &spot.act {
                     Act::StartTile(tile) => Some(tile.clone()),
@@ -912,9 +940,11 @@ impl App {
     fn leftward(&self, s: &Slide) -> bool {
         self.st.rtl && !matches!(s, Slide::Seek)
     }
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
+    fn slide(&mut self, s: &Slide, r: Rect, x: f32) {
         let x = if self.leftward(s) { r.x + r.right() - x } else { x };
-        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
+        // The mark of a song goes to the very ends of its line.
+        let end = if matches!(s, Slide::Seek) { 0.0 } else { crate::ui::KNOB };
+        let v = (x - r.x - end) / (r.w - 2.0 * end);
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
@@ -1237,6 +1267,9 @@ impl App {
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
+        if self.st.sound.device.is_empty() {
+            return;
+        }
         let _ = self.to.audio.send(audio::Cmd::Step(steps));
         self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
         if steps > 0 {
@@ -1590,7 +1623,11 @@ impl App {
     pub fn front(&self) -> Option<(usize, Slot)> {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
-        let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
+        let slot = {
+            // The settings behind a panel do not have the keyboard.
+            let behind = self.shown.back.is_some() && self.st.start_folder.is_none();
+            [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| !(behind && *s == Slot::Sheet) && self.screens[n].surface(*s).is_some())
+        };
         Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
@@ -1810,19 +1847,7 @@ impl App {
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
-            Key::Notifications => {
-                if self.screen(self.here()).is_some_and(|s| crate::views::crowded_out(&self.st, s.ctx)) {
-                    self.st.month = false;
-                }
-                if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
-                    self.set_field(None);
-                    self.st.tab = Tab::Notes;
-                    self.open(What::Home, Some(self.here()), None);
-                } else {
-                    self.st.tab = Tab::Notes;
-                    toggle(self, What::Home, false);
-                }
-            }
+            Key::Notifications => toggle(self, What::Notices, false),
             Key::Tray => {
                 let here = self.here();
                 let arrow = self.screens.iter().any(|s| s.m.id == here && !crate::views::bar::other_tray(&self.st, s.ctx).is_empty());
@@ -1839,6 +1864,7 @@ impl App {
             }
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
+            Key::Mute if self.st.sound.device.is_empty() => {}
             Key::Mute => {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.st.sound.muted ^= true;

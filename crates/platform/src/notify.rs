@@ -26,6 +26,8 @@ pub struct Note {
     /// Seconds since 1970, UTC.
     pub at: i64,
     pub face: Option<Face>,
+    /// A large picture that belongs to it.
+    pub picture: Option<String>,
     pub click: Option<Click>,
     /// The website, when a browser passes on what one of them says.
     pub source: Option<String>,
@@ -115,6 +117,7 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
             body: lines.join("\n"),
             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
             face: face(&xml),
+            picture: smooth_core::toast::picture(&xml),
             source: source(&xml, &values),
             asks: asks(&xml),
             tray: None,
@@ -144,6 +147,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         body: lines.join("\n"),
         at: n.CreationTime()?.UniversalTime / SECOND - EPOCH,
         face: None,
+        picture: None,
         click: None,
         source: None,
         // There is no telling, so Windows had better show it.
@@ -338,7 +342,20 @@ mod tests {
         ] {
             db.rows(sql, 0).unwrap();
         }
-        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let known = Note {
+            id: 9,
+            app: "Some app".into(),
+            aumid: "Some.App".into(),
+            title: String::new(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            picture: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
         let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
         assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
         assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });

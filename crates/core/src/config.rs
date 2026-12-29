@@ -667,11 +667,11 @@ impl Bar {
     }
     /// Which of the ready-made layouts this is, in whatever order the islands are.
     pub fn layout(&self) -> Option<Layout> {
-        if self.left.is_empty() && self.right.iter().all(|i| *i == Island::ShowDesktop) {
-            return Some(Layout::Middle);
+        match [Island::Apps, Island::Pill, Island::Status].map(|i| self.zone(i)) {
+            [Some(Zone::Middle), Some(Zone::Middle), Some(Zone::Right)] => Some(Layout::Middle),
+            [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)] => Some(Layout::Windows),
+            _ => None,
         }
-        let at = [Island::Apps, Island::Pill, Island::Status].map(|i| self.zone(i));
-        (at == [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)]).then_some(Layout::Windows)
     }
     /// Put the islands that are there into the places of a ready-made layout. Nothing changes if it is this one already.
     pub fn arrange(&mut self, to: Layout) {
@@ -682,13 +682,11 @@ impl Bar {
         let is = |i: &Island| self.zone(*i).is_some();
         let widgets = || self.islands().filter(|i| !i.fixed() && !matches!(i, Tray | ShowDesktop));
         let status = [Tray, Status].into_iter().filter(is);
+        // They only differ in where Start and the apps are, as the taskbar of Windows does.
+        let right = widgets().chain(status).chain([ShowDesktop]).collect();
         (self.left, self.order, self.right) = match to {
-            Layout::Middle => {
-                // As at the beginning: the limits come after the apps, all the others before the clock.
-                let row = widgets().filter(|i| *i != Ai).chain(status).chain([Pill, Apps]).chain(widgets().filter(|i| *i == Ai));
-                (vec![], row.collect(), [ShowDesktop].into_iter().filter(is).collect())
-            }
-            Layout::Windows => (vec![Apps], vec![Pill], widgets().chain(status).chain([ShowDesktop]).collect()),
+            Layout::Middle => (vec![], vec![Apps, Pill], right),
+            Layout::Windows => (vec![Apps], vec![Pill], right),
         };
     }
     /// The islands of the beginning in their places. What was pinned to the bar stays pinned.
@@ -832,7 +830,7 @@ impl Bar {
     /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: most
     /// are so high that hardly an island would keep its place.
     pub fn floats(&self) -> bool {
-        self.floating_panels || self.edge.upright()
+        self.floating_panels || self.edge.upright() || self.zone(Island::Status) == Some(Zone::Right)
     }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
@@ -845,8 +843,11 @@ impl Bar {
 #[serde(default)]
 pub struct Status {
     pub seconds: bool,
+    /// Under another name than before, so that everybody begins with the date of Windows.
+    #[serde(rename = "date_form")]
     pub date: DateShows,
     /// The date goes below the time.
+    #[serde(rename = "date_below")]
     pub two_lines: bool,
     /// A click on the clock opens the calendar, and not all that the pill has.
     pub calendar: bool,
@@ -1203,8 +1204,8 @@ impl Default for Status {
     fn default() -> Self {
         Self {
             seconds: false,
-            date: DateShows::Day,
-            two_lines: false,
+            date: DateShows::Windows,
+            two_lines: true,
             calendar: false,
             hidden: vec![],
             battery_percent: Percentage::Always,
@@ -1401,7 +1402,8 @@ impl Config {
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
-        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+        // The bell next to the clock always shows them.
+        self.home.notifications || self.alerts.in_pill || self.alerts.codes || self.bar.zone(Island::Status).is_some()
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.
@@ -1566,7 +1568,7 @@ mod tests {
     }
     #[test]
     fn one_thing_is_changed_and_the_rest_stays() {
-        let c = Config::default().with("status.date = \"full\"").unwrap();
+        let c = Config::default().with("status.date_form = \"full\"").unwrap();
         assert_eq!(c.status, Status { date: DateShows::Full, ..Default::default() });
         assert_eq!((c.bar, c.general), Default::default());
         assert!(Config::default().with("nothing.date = 1").is_none() && Config::default().with("full").is_none());
@@ -1746,7 +1748,8 @@ mod tests {
     fn a_ready_made_layout_moves_what_is_there() {
         use Island::*;
         let mut b = Bar::default();
-        assert_eq!(b.layout(), Some(Layout::Middle));
+        assert_eq!(b.layout(), None);
+        assert!(!b.floats());
         b.put(Github, Some(Zone::Middle));
         b.toggle_tray_pin("app:chat:1");
         b.arrange(Layout::Windows);
@@ -1756,8 +1759,9 @@ mod tests {
         b.arrange(Layout::Windows);
         assert_eq!((b.layout(), b.right[0]), (Some(Layout::Windows), Memory));
         b.arrange(Layout::Middle);
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Memory, Disk, Cpu, Github, Tray, Status, Pill, Apps, Ai][..], &[ShowDesktop][..]));
-        b.put(Status, Some(Zone::Right));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Apps, Pill][..], &[Memory, Disk, Cpu, Ai, Github, Tray, Status, ShowDesktop][..]));
+        assert!(b.layout() == Some(Layout::Middle) && b.floats());
+        b.put(Status, Some(Zone::Middle));
         assert_eq!(b.layout(), None);
         b.reset_layout();
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ai][..], &[][..]));
