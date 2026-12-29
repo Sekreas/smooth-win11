@@ -230,14 +230,14 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
-                    (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG && !self.st.cfg.bar.locked => {
+                    (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, at);
                     }
-                    (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
+                    (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
                         self.squeeze(n, slot, false);
@@ -2260,7 +2260,7 @@ impl App {
         if files && matches!(on, Some(Act::Url(to)) if to == crate::views::bar::BIN) {
             return Some(Goal::Bin);
         }
-        if load == Load::Programs && slot == Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked {
+        if load == Load::Programs && slot == Slot::Bar(Island::Apps) {
             let s = self.screens[n].surface(slot)?;
             let along = |p: (f32, f32)| self.screens[n].edge.turn(p).0;
             let at = along((x - s.rect.x, y - s.rect.y));

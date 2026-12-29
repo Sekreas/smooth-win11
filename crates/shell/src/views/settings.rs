@@ -700,7 +700,7 @@ fn bar(l: &mut List) {
         tr("One strip of glass from side to side"),
         picks!(cfg.bar.backing, bar.backing; tr("Off") => Backing::Off, tr("When maximised") => Backing::Filled, tr("Always") => Backing::Always),
     );
-    l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
+    l.toggle(tr("Lock the layout"), "", cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
     // With the clock in the corner they always do, as in Windows.
     if !cfg.bar.edge.upright() && cfg.bar.zone(Island::Status) != Some(Zone::Right) {
