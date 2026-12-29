@@ -475,7 +475,7 @@ pub struct Bar {
     pub order: Vec<Island>,
     pub left: Vec<Island>,
     pub right: Vec<Island>,
-    /// Islands cannot be dragged to another place. The icons on them still can.
+    /// Neither islands nor the icons at the clock can be dragged to another place. Apps still can.
     pub locked: bool,
     pub all_screens: bool,
     /// What is different on single screens, by a name that stays the same when the computer starts again.

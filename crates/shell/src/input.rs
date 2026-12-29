@@ -237,7 +237,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, at);
                     }
-                    (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) => {
+                    (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
                         self.squeeze(n, slot, false);
