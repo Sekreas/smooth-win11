@@ -751,34 +751,33 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
             // With everything hidden there would be no island left to click on.
             let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == start;
-            if !clock && date.is_empty() {
-                end(f, st, ctx);
-                return;
+            if clock || !date.is_empty() {
+                let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
+                let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
+                chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
+                    let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
+                    if f.down {
+                        return lines(f, if clock { &time } else { "" }, &date);
+                    }
+                    if !clock {
+                        return f.text(&date, 13.0, 400, c.dim);
+                    }
+                    if st.cfg.status.two_lines && !date.is_empty() {
+                        // Both alike and at the right, as in the taskbar of Windows.
+                        let w = [&date, &time, &like].into_iter().map(|t| f.wide(t, 12.0, 400)).fold(0.0, f32::max).ceil() + 1.0;
+                        return f.add(w, |ui, r| {
+                            ui.right(&time, rect(r.x, r.cy() - 16.0, r.w, 16.0), 12.0, 400, c.text);
+                            ui.right(&date, rect(r.x, r.cy(), r.w, 16.0), 12.0, 400, c.text);
+                        });
+                    }
+                    if !date.is_empty() {
+                        f.text(&date, 13.0, 400, c.dim);
+                        f.gap(7.0);
+                    }
+                    f.sized(&time, &like, 13.5, 600, c.text);
+                });
             }
-            let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
-            let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
-            chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
-                let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
-                if f.down {
-                    return lines(f, if clock { &time } else { "" }, &date);
-                }
-                if !clock {
-                    return f.text(&date, 13.0, 400, c.dim);
-                }
-                if st.cfg.status.two_lines && !date.is_empty() {
-                    // Both alike and at the right, as in the taskbar of Windows.
-                    let w = [&date, &time, &like].into_iter().map(|t| f.wide(t, 12.0, 400)).fold(0.0, f32::max).ceil() + 1.0;
-                    return f.add(w, |ui, r| {
-                        ui.right(&time, rect(r.x, r.cy() - 16.0, r.w, 16.0), 12.0, 400, c.text);
-                        ui.right(&date, rect(r.x, r.cy(), r.w, 16.0), 12.0, 400, c.text);
-                    });
-                }
-                if !date.is_empty() {
-                    f.text(&date, 13.0, 400, c.dim);
-                    f.gap(7.0);
-                }
-                f.sized(&time, &like, 13.5, 600, c.text);
-            });
+            // The bell stays without the clock too, as the notifications are behind it.
             let (n, quiet) = (st.unread(), st.cfg.alerts.do_not_disturb);
             let says = if quiet { tr("Do not disturb") } else { tr("Notifications") };
             let detail = if n > 0 { n.to_string() } else { String::new() };
