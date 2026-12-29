@@ -447,7 +447,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = knob(r, v);
         self.p.fill(b, 3.0, self.c.track);
         self.p.fill(rect(b.x, b.y, x - b.x, b.h), 3.0, self.c.accent);
-        self.p.circle(x, b.cy(), KNOB, self.c.accent.mix(self.c.text, 0.35));
+        self.p.circle(x, b.cy(), KNOB, self.c.accent.mix(self.c.text, if self.c.fill.a < 1.0 { 0.2 } else { 0.35 }));
         // Easier to hit than the line.
         let s = self.spot(r.center(r.w, r.h.min(26.0)), label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;

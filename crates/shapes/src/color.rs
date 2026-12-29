@@ -239,11 +239,15 @@ impl Palette {
         }
     }
     /// The grey for `frosted`: calm on dark glass, also in the evening.
-    pub const FROST: Color = rgb(0xc2c2c6);
+    pub const FROST: Color = rgb(0x8e8e94);
     /// What is on is lighter glass instead of a colour.
     pub fn frosted(self) -> Self {
-        let fill = if self.dark { Color::WHITE.alpha(0.20) } else { Color::BLACK.alpha(0.13) };
-        Self { fill, on_fill: self.text, ..self }
+        if !self.dark {
+            return Self { fill: Color::BLACK.alpha(0.13), on_fill: self.text, ..self };
+        }
+        // Pure white letters would be the brightest thing left.
+        let text = rgb(0xdcdce0);
+        Self { text, dim: Color::WHITE.alpha(0.60), fill: Color::WHITE.alpha(0.15), on_fill: text, ..self }
     }
     /// Only the colours of the theme, and nothing that lets the desktop shine through.
     pub fn contrast(c: Contrast) -> Self {
