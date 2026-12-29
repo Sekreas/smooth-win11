@@ -784,6 +784,8 @@ pub struct State {
     pub pointed: Option<isize>,
     /// And among the previews of an app.
     pub over: Option<isize>,
+    /// The app that is being moved along the bar, by its picture. Only that is seen of it meanwhile.
+    pub carried: Option<String>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -973,6 +975,7 @@ impl State {
             switch: vec![],
             pointed: None,
             over: None,
+            carried: None,
             monitor: 0,
             main: 0,
             bars: vec![],

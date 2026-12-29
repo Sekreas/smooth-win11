@@ -49,8 +49,8 @@ pub enum Grab {
     Text(Field, Slot),
     /// A list by the mark at its edge, and how far down the mark.
     Scroll(Slot, f32),
-    /// An app being moved along the bar, by its picture.
-    App(String, isize),
+    /// An app being moved along the bar, by its picture, and how far from its middle it is held.
+    App(String, isize, f32),
     /// A tile of Start, and its picture once it moves.
     Start {
         win: isize,
@@ -231,10 +231,17 @@ impl App {
                 }
                 match (slot, drag.clone()) {
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
-                        let place = *place;
+                        let (place, from) = (*place, along((*px, *py)));
+                        let middle = self.screens[n].surface(Slot::Bar(Island::Apps)).and_then(|s| s.page.out.sprites.iter().find(|p| p.key == key).map(|p| p.r.offset(s.rect.x, s.rect.y)));
+                        let grip = middle.map_or(0.0, |r| from - along(r.center_point()));
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
-                        self.grab = Grab::App(key, h);
+                        // Nothing lights up or grows on the way.
+                        self.point(n, None);
+                        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, &key, Poke::Lift));
+                        self.st.carried = Some(key.clone());
+                        self.dirty |= topic::APPS;
+                        self.grab = Grab::App(key, h, grip);
                         self.drag_app(n, at);
                     }
                     (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
@@ -875,7 +882,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::App(..) => self.drop_app(n),
             Grab::Start { win, .. } => {
                 self.cancel(Tick::StartGroup);
                 self.dirty |= topic::SEARCH;
@@ -910,9 +917,9 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, win) => {
+            Grab::App(_, win, _) => {
                 if let Some(n) = self.index(win) {
-                    self.drop_app(n, &id);
+                    self.drop_app(n);
                 }
             }
             Grab::Start { win, .. } => {
@@ -1048,8 +1055,9 @@ impl App {
 
     /// `x`: where along the bar the pointer is, also for the two after this.
     fn drag_app(&mut self, n: usize, x: f32) {
-        let Grab::App(key, _) = &self.grab else { return };
-        let key = key.clone();
+        let Grab::App(key, _, grip) = &self.grab else { return };
+        // It stays under the pointer the way it was taken.
+        let (key, x) = (key.clone(), x - grip);
         let (scale, edge) = (self.screens[n].scale, self.screens[n].edge);
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let start = edge.turn((s.rect.x, s.rect.y)).0;
@@ -1058,21 +1066,28 @@ impl App {
         let all: Vec<_> = s.page.out.spots.iter().filter_map(|p| Some((p, p.drag.as_ref()?, p.act.app()?))).collect();
         let Some(from) = all.iter().position(|c| *c.1 == key) else { return };
         let centres: Vec<(String, f32)> = all.iter().map(|(p, _, id)| (id.to_string(), way * (edge.turn(p.r.center_point()).0 + start))).collect();
+        // With a title the picture is not in the middle of its place.
+        let beside = s.page.out.sprites.iter().find(|p| p.key == key).map_or(0.0, |p| way * (edge.turn(all[from].0.r.center_point()).0 - edge.turn(p.r.center_point()).0));
         // Not over the Start button or another island.
-        let at = way * (way * x).clamp(centres[0].1, centres[centres.len() - 1].1) - start;
+        let middle = (way * x + beside).clamp(centres[0].1, centres[centres.len() - 1].1);
+        let at = way * (middle - beside) - start;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.carry(edge, &key, at, scale));
         // The others make room.
-        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, way * x);
+        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, middle);
         // The windows of an app stay together.
         if centres[to].0 != centres[from].0 {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &centres[from].0), place(&self.st, &centres[to].0)) {
-                move_item(&mut self.st.order, a, b);
-                self.windows();
+                // Several moves can come before the icons are painted anew, and they are not to undo each other.
+                if (a < b) == (from < to) {
+                    move_item(&mut self.st.order, a, b);
+                    self.windows();
+                }
             }
         }
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    fn drop_app(&mut self, n: usize) {
+        self.st.carried = None;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();

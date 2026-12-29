@@ -1104,7 +1104,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 ui.text(&name, rect(r.right() - 2.0, r.y, title - 6.0, r.h), 12.5, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
             }
             let alert = st.alert(t);
-            if t.windows.len() > 1 && st.cfg.bar.marks != Marks::None {
+            // Of what is being moved only the picture is there, and its place stays empty.
+            let carried = st.carried.as_ref() == Some(&key);
+            if !carried && t.windows.len() > 1 && st.cfg.bar.marks != Marks::None {
                 // Two cards, one behind the other, as Windows shows several windows.
                 let whole = cell(r, edge, LIT_W, LIT_H);
                 let card = rect(whole.x, whole.y, whole.w - 3.0, whole.h);
@@ -1132,6 +1134,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
+            if carried {
+                return;
+            }
             if alert {
                 ui.p.fill(cell(r, edge, LIT_W, LIT_H), LIT, c.warn.alpha(0.22));
             }

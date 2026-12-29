@@ -457,6 +457,8 @@ pub enum Pull {
 pub enum Poke {
     Down,
     Up,
+    /// Taken along: as large as ever again, without a swing.
+    Lift,
     /// So many units high.
     Hop(f32),
     Dip,
@@ -765,6 +767,8 @@ impl Page {
         let (long, deep) = edge.turn((self.size.w, self.size.h));
         let list = std::mem::take(&mut self.out.sprites);
         let first = self.sprites.is_empty();
+        // They slide to their new places and stop there, as on the taskbar of Windows.
+        let slide = cx.motion.follow().map(|s| Spring::new(s.omega * 0.9, 1.0));
         let mut old = std::mem::take(&mut self.sprites);
         for s in &list {
             let r = px(s.r, k);
@@ -783,7 +787,7 @@ impl Page {
                     if live.sprite.draw != s.draw {
                         d.color(cx.gfx, *col)?;
                     }
-                    d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                    d.go(r, q, slide, cx.motion.content_in())?;
                 }
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
@@ -818,7 +822,7 @@ impl Page {
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
-                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                        glide(holder, r.x, r.y, slide.filter(|_| !fresh))?;
                     }
                     if fresh && !first {
                         fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -876,6 +880,7 @@ impl Page {
         match p {
             _ if cx.motion.reduced => Ok(()),
             Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
+            Poke::Lift => scale(&v, None, 1.0, cx.motion.feedback(), Duration::ZERO),
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
