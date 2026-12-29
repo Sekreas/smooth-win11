@@ -260,7 +260,7 @@ pub fn shape(h: isize) -> Option<f32> {
             GetWindowRect(w, &mut r).ok()?;
         }
         let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
-        (w > 0.0 && h > 0.0).then(|| w / h)
+        (w > 0.0 && h > 0.0).then_some(w / h)
     }
 }
 pub fn monitor_of(h: isize) -> isize {
