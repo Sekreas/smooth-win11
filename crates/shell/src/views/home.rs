@@ -598,11 +598,11 @@ pub fn notices(ui: &mut Ui) {
     a.cut_top(10.0);
     let b = head.cut_right(28.0).center(28.0, 28.0);
     if quiet {
-        ui.p.fill(b, 9.0, c.accent);
+        ui.lit(b, 9.0);
     } else {
         ui.plate(b, 9.0, c.track);
     }
-    ui.bell(b, 16.0, true, false, if quiet { c.on_accent } else { c.text });
+    ui.bell(b, 16.0, true, false, if quiet { c.on_fill } else { c.text });
     let label = tr("Do not disturb");
     let s = ui.spot(b, label, 9.0, Act::Set(std::rc::Rc::new(|c| c.alerts.do_not_disturb ^= true)));
     s.role = Role::Toggle(quiet);

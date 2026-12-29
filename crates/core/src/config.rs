@@ -456,7 +456,7 @@ pub struct Look {
     /// How round the corners of islands and panels are, in per cent. At 0 they are square.
     pub corners: f32,
     pub border: Border,
-    /// `#rrggbb`; empty follows the wallpaper.
+    /// `#rrggbb`; empty follows the wallpaper, `windows` the settings there, and `glass` has no colour.
     pub accent: String,
     pub font: String,
     pub animations: Animations,
@@ -1417,7 +1417,7 @@ impl Config {
         for part in [&mut self.look.shadows, &mut self.look.corners] {
             *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
         }
-        if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
+        if !matches!(self.look.accent.as_str(), "" | "windows" | "glass") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
@@ -1898,5 +1898,6 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+        assert_eq!(Config::parse("[look]\naccent = \"glass\"\n").look.accent, "glass");
     }
 }

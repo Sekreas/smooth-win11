@@ -1018,6 +1018,9 @@ impl State {
         }
         let look = &self.cfg.look;
         self.pal = Palette::new(dark, accent, look.tint);
+        if look.accent == "glass" {
+            self.pal = self.pal.frosted();
+        }
         let line = match look.border {
             Border::Normal => return,
             Border::Clear if dark => Color::WHITE.alpha(0.45),

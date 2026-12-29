@@ -306,8 +306,12 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
     s.alt = page(t);
     let mut a = r.inset(9.0, 0.0);
     let i = a.cut_left(30.0).center(30.0, 30.0);
-    ui.p.circle(i.cx(), i.cy(), 15.0, if on { c.accent } else { c.track });
-    ui.p.icon(glyph, i, 14.0, if on { c.on_accent } else { c.text });
+    if on {
+        ui.lit(i, 15.0);
+    } else {
+        ui.p.circle(i.cx(), i.cy(), 15.0, c.track);
+    }
+    ui.p.icon(glyph, i, 14.0, if on { c.on_fill } else { c.text });
     a.cut_left(10.0);
     if let Some(m) = more {
         let b = a.cut_right(22.0);
@@ -324,11 +328,11 @@ fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<boo
     // The button has only the icon, and its name stands below.
     let b = rect(r.x, r.y, r.w, 36.0);
     if lit {
-        ui.p.fill(b, 10.0, c.accent);
+        ui.lit(b, 10.0);
     } else {
         ui.plate(b, 10.0, c.card);
     }
-    let ink = if lit { c.on_accent } else { c.text };
+    let ink = if lit { c.on_fill } else { c.text };
     if t == Tile::Quiet {
         // The same one as next to the clock.
         ui.bell(b, 18.0, true, false, ink);

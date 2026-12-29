@@ -358,6 +358,13 @@ impl<'a, 'p> Ui<'a, 'p> {
             None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
         }
     }
+    /// A tile or a button that is on: the accent, or lighter glass with a thin rim.
+    pub fn lit(&self, r: Rect, radius: f32) {
+        self.p.fill(r, radius, self.c.fill);
+        if self.c.fill.a < 1.0 {
+            self.p.stroke(r, radius, 1.0, self.c.fill.alpha(0.14));
+        }
+    }
     /// The same in the colour of a song, fading towards the end of the line.
     pub fn wash(&self, r: Rect, radius: f32, tint: Color, to: f32) {
         match self.c.edge {
@@ -394,7 +401,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
-            Kind::Primary => (self.c.accent, self.c.on_accent),
+            Kind::Primary => (self.c.fill, self.c.on_fill),
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };

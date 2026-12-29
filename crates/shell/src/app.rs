@@ -2024,6 +2024,7 @@ impl App {
         };
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+            "glass" => Some(smooth_core::color::Palette::FROST),
             // The file can say any colour, also one that would be lost on dark glass.
             c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
         };
