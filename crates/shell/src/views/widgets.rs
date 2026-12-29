@@ -18,13 +18,34 @@ const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
-/// How many windows of an app stand next to each other: not so many that they cover the icon at an upright bar.
-fn abreast(st: &State, ctx: Ctx) -> usize {
-    if st.cfg.bar.edge.upright() {
-        (((ctx.w - crate::layout::strip(st) - 36.0) / 236.0) as usize).clamp(1, 4)
-    } else {
-        4
+/// The previews of an app: how high the pictures are, how wide at least and at most, and what is around them.
+const PICTURE: f32 = 112.0;
+const WIDTH: (f32, f32) = (124.0, 204.0);
+const TITLE: f32 = 30.0;
+const EDGE: f32 = 6.0;
+const ROW: f32 = TITLE + PICTURE + EDGE;
+const BETWEEN: f32 = 4.0;
+const AROUND: f32 = 8.0;
+
+/// The rows of previews, each window with the width its shape asks for, and how wide the widest row is. Next to an upright
+/// bar they must not cover the icon.
+fn preview_rows<'a>(st: &State, ctx: Ctx, list: &[&'a Win]) -> (Vec<Vec<(&'a Win, f32)>>, f32) {
+    let room = ctx.w - 16.0 - 2.0 * AROUND - if st.cfg.bar.edge.upright() { crate::layout::strip(st) + 10.0 } else { 0.0 };
+    let (mut rows, mut at, mut widest) = (vec![vec![]], 0.0, 0.0f32);
+    for w in list {
+        let shape = smooth_platform::wins::shape(w.hwnd).unwrap_or(1.6);
+        let wide = (PICTURE * shape).round().clamp(WIDTH.0, WIDTH.1) + 2.0 * EDGE;
+        if at > 0.0 && (at + wide > room || rows.last().is_some_and(|r| r.len() >= 6)) {
+            rows.push(vec![]);
+            at = 0.0;
+        }
+        if let Some(r) = rows.last_mut() {
+            r.push((*w, wide));
+        }
+        at += wide + BETWEEN;
+        widest = widest.max(at - BETWEEN);
     }
+    (rows, widest)
 }
 
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
@@ -32,10 +53,11 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Weather => (400.0, WEATHER + forecast(st, max) as f32 * FORECAST),
         What::Windows(id) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
-            let most = abreast(st, ctx);
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (n.min(most) as f32 * 236.0 + 20.0, (n.div_ceil(most) as f32 * 176.0 + 20.0 + keys).min(max))
+            let list = st.windows_on(id, ctx.monitor);
+            let keys = if list.len() <= 1 && preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
+            let (rows, wide) = preview_rows(st, ctx, &list);
+            let high = rows.len() as f32 * (ROW + BETWEEN) - BETWEEN;
+            (wide.max(WIDTH.0 + 2.0 * EDGE) + 2.0 * AROUND, (high + 2.0 * AROUND + keys).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -81,7 +103,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
-                preview(ui, w, ui.p.area(), false, None);
+                preview(ui, w, ui.p.area(), false);
             }
             return;
         }
@@ -696,49 +718,55 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let st = ui.st;
     let list = st.windows_on(id, ui.ctx.monitor);
     let mut area = ui.p.area();
-    let player = preview_player(st, id);
-    if let Some(p) = player {
+    // Of several windows nobody could tell which one the keys are about.
+    if let Some(p) = preview_player(st, id).filter(|_| list.len() <= 1) {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
         let cmd = |b| Cmd::Preview(p.key, b);
         let toggle = if p.playing { Button::Pause } else { Button::Play };
         super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
     }
-    let most = abreast(st, ui.ctx);
-    let rows = list.len().div_ceil(most).max(1);
-    let step = ((area.h - 20.0) / rows as f32).min(176.0);
-    for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % most) as f32 * 236.0, 13.0 + (n / most) as f32 * step, PREVIEW.0, step - 6.0);
-        let on = w.hwnd == st.active;
-        if on {
-            ui.chosen(r, 15.0, 0.18);
+    let (rows, _) = preview_rows(st, ui.ctx, &list);
+    let step = ((area.h - 2.0 * AROUND + BETWEEN) / rows.len() as f32).min(ROW + BETWEEN);
+    let mut y = area.y + AROUND;
+    for row in rows {
+        let mut x = area.x + AROUND;
+        for (w, wide) in row {
+            let r = rect(x, y, wide, step - BETWEEN);
+            let on = w.hwnd == st.active;
+            if on {
+                ui.chosen(r, 12.0, 0.18);
+            }
+            ui.spot(r, &w.title, 12.0, Act::Window(w.hwnd)).role = Role::Radio(on);
+            preview(ui, w, r, true);
+            x += wide + BETWEEN;
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
-        preview(ui, w, r, true, player);
+        y += step;
     }
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
-fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
-    let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
-    let x = h.cut_right(26.0);
+fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool) {
+    let mut h = rect(r.x + EDGE + 2.0, r.y + 1.0, r.w - 2.0 * EDGE - 2.0, TITLE - 2.0);
     if closes {
-        ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd)).tip = None;
+        // Only where the pointer is, but it can always be found by the keyboard and by those who hear the screen.
+        let x = rect(h.right() - 24.0, h.y, 24.0, h.h).center(24.0, 24.0);
+        let seen = ui.st.over == Some(w.hwnd);
+        if seen {
+            h.cut_right(26.0);
+            ui.p.icon(g::CLOSE, x, 12.0, ui.c.text);
+        }
+        ui.spot(x, &format!("{} {}", tr("Close"), w.title), 8.0, Act::CloseWindow(w.hwnd));
+    }
+    if let Some(id) = ui.st.owner.get(&w.hwnd) {
+        ui.picture(&IconRef::App(id.clone()), h.cut_left(16.0).center(16.0, 16.0));
+        h.cut_left(7.0);
     }
     ui.text(&w.title, h, 12.0, 400, ui.c.text);
-    let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);
+    let shot = rect(r.x + EDGE, r.y + TITLE, r.w - 2.0 * EDGE, r.h - TITLE - EDGE);
     if shot.h <= 0.0 {
         return;
     }
     ui.plate(shot, 9.0, ui.c.card);
     if w.minimized {
-        if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
-            if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
-                let side = (shot.h - 16.0).min(104.0);
-                let tint = music_color(ui.st);
-                ui.wash(shot, 9.0, tint, 0.08);
-                ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
-                return;
-            }
-        }
         // The window manager keeps the last picture of it, which covers this. One that was never open has none.
         if let Some(id) = ui.st.owner.get(&w.hwnd) {
             ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
@@ -848,18 +876,18 @@ mod tests {
             st.wins.push(Win { hwnd, ..st.wins[0].clone() });
         }
         let what = What::Windows("Player".into());
-        for (w, cols) in [(1920.0, 4), (1080.0, 4), (900.0, 3), (720.0, 2), (400.0, 1)] {
+        for (w, cols) in [(1920.0, 6), (1080.0, 5), (900.0, 4), (720.0, 3), (400.0, 1)] {
             let ctx = Ctx { apps: 10, monitor: 1, w, h: 1920.0 };
             for (edge, off) in [(Edge::Left, 12.0), (Edge::Right, w - 12.0 - 38.0)] {
                 st.cfg.bar.edge = edge;
                 let s = size(&st, ctx, &what);
-                assert_eq!(s.0, cols as f32 * 236.0 + 20.0, "on {w}");
+                assert_eq!(size(&st, ctx, &what).1, (st.wins.len().div_ceil(cols) as f32) * (ROW + BETWEEN) - BETWEEN + 2.0 * AROUND, "on {w}");
                 let (icon, r) = (rect(off, 900.0, 38.0, 38.0), crate::layout::above(&st, ctx, rect(off, 900.0, 38.0, 38.0), s, 10.0));
                 assert!(r.x >= icon.right() || r.right() <= icon.x, "{edge:?} on {w}: {r:?}");
             }
         }
         st.cfg.bar.edge = Edge::Bottom;
-        assert_eq!(size(&st, Ctx { apps: 10, monitor: 1, w: 720.0, h: 1280.0 }, &what).0, 4.0 * 236.0 + 20.0);
+        assert!(size(&st, Ctx { apps: 10, monitor: 1, w: 720.0, h: 1280.0 }, &what).0 <= 704.0);
     }
 
     fn example() -> State {
@@ -927,12 +955,12 @@ mod tests {
         st.cfg.home.media = false;
         assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);
         st.cfg.home.media = true;
-        ctx.h = 300.0;
-        assert_eq!(size(&st, ctx, &what).1, 210.0);
+        ctx.h = 280.0;
+        assert_eq!(size(&st, ctx, &what).1, 190.0);
     }
 
     #[test]
-    fn minimized_windows_have_a_picture_too_unless_they_play() {
+    fn minimized_windows_have_a_picture_too() {
         use windows::Win32::System::WinRT::*;
         // The compositor wants one on its thread.
         let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
@@ -958,25 +986,5 @@ mod tests {
         st.wins.iter_mut().for_each(|w| w.minimized = true);
         assert!(!open.is_empty());
         assert_eq!(shown(&st), open);
-        // The cover of what plays says more than the window did.
-        let app = st.wins[0].aumid.clone();
-        st.players[1].app = app.clone();
-        st.cover = Some((std::sync::Arc::new(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }), smooth_compose::Bitmap::new(1, 1, vec![255; 4]), None));
-        st.track = Some(smooth_platform::media::Track {
-            app,
-            title: "Song".into(),
-            artist: String::new(),
-            cover: None,
-            playing: true,
-            position: 0.0,
-            duration: 0.0,
-            at: std::time::Instant::now(),
-            can_next: true,
-            can_prev: true,
-            can_seek: false,
-            sources: 1,
-            source: None,
-        });
-        assert!(shown(&st).is_empty());
     }
 }

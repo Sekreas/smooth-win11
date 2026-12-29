@@ -333,6 +333,8 @@ pub struct Painter<'a> {
     mirrored: bool,
     /// Texts keep the digits they have.
     verbatim: Cell<bool>,
+    /// How round corners are, 0–1. What is round as a whole stays round.
+    soft: f32,
 }
 
 fn c(v: Color) -> D2D1_COLOR_F {
@@ -351,7 +353,7 @@ impl<'a> Painter<'a> {
             dc.SetTransform(&base);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
-        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
+        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false), soft: 1.0 }
     }
     /// Lay everything out from right to left. Who draws goes on counting from the left; only here it is turned around.
     /// Pictures, rings and the letters themselves stay as they are.
@@ -410,18 +412,30 @@ impl<'a> Painter<'a> {
             self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2(a.0, a.1), endPoint: v2(b.0, b.1) }, None, &col).ok()
         }
     }
+    /// How round the corners of everything are that is painted from now on.
+    pub fn soften(&mut self, soft: f32) {
+        self.soft = soft;
+    }
+    fn corner(&self, a: Rect, radius: f32) -> f32 {
+        let most = a.w.min(a.h) / 2.0;
+        if radius >= most - 0.4 {
+            most
+        } else {
+            radius * self.soft
+        }
+    }
     pub fn fill(&self, a: Rect, radius: f32, col: Color) {
         if col.a <= 0.0 || a.w <= 0.0 || a.h <= 0.0 || !self.sees(a) {
             return;
         }
         let a = self.at(a);
-        let q = radius.min(a.w / 2.0).min(a.h / 2.0);
+        let q = self.corner(a, radius);
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
     pub fn fill_gradient(&self, a: Rect, radius: f32, stops: &[(f32, Color)], horizontal: bool) {
-        let q = radius.min(a.w / 2.0).min(a.h / 2.0);
+        let q = self.corner(a, radius);
         let start = (self.at_x(a.x), a.y);
         let end = if horizontal { (self.at_x(a.right()), a.y) } else { (start.0, a.bottom()) };
         let a = self.at(a);
@@ -430,8 +444,8 @@ impl<'a> Painter<'a> {
         }
     }
     pub fn stroke(&self, a: Rect, radius: f32, width: f32, col: Color) {
+        let q = (self.corner(a, radius) - width / 2.0).max(0.0);
         let a = self.at(a).inset(width / 2.0, width / 2.0);
-        let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
         }
@@ -448,6 +462,26 @@ impl<'a> Painter<'a> {
             build(&s);
             s.Close().ok()?;
             Some(g)
+        }
+    }
+    /// A shape made of curves, on a grid of `grid` units that fills the middle of `a`. Each figure is where it starts, and
+    /// then three points for every curve.
+    pub fn shape(&self, figures: &[&[(f32, f32)]], grid: f32, a: Rect, size: f32, col: Color) {
+        let r = self.at(a).center(size, size);
+        let p = |(x, y): (f32, f32)| v2(r.x + x * size / grid, r.y + y * size / grid);
+        let g = self.path(|s| unsafe {
+            s.SetFillMode(D2D1_FILL_MODE_WINDING);
+            for f in figures {
+                let Some((from, curves)) = f.split_first() else { continue };
+                s.BeginFigure(p(*from), D2D1_FIGURE_BEGIN_FILLED);
+                for &[a, b, c] in curves.as_chunks().0 {
+                    s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: p(a), point2: p(b), point3: p(c) });
+                }
+                s.EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
@@ -646,6 +680,7 @@ impl<'a> Painter<'a> {
         }
         let Some(img) = self.upload(b) else { return };
         let a = self.at(a);
+        let q = self.corner(a, radius);
         let k = (a.w / b.w as f32).max(a.h / b.h as f32);
         let (w, h) = (b.w as f32 * k, b.h as f32 * k);
         let m = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: a.cx() - w / 2.0, M32: a.cy() - h / 2.0 };
@@ -653,7 +688,7 @@ impl<'a> Painter<'a> {
             let props = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC };
             let bp = D2D1_BRUSH_PROPERTIES { opacity, transform: m };
             if let Ok(br) = self.dc.CreateBitmapBrush(&img, Some(&props), Some(&bp)) {
-                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: radius, radiusY: radius }, &br);
+                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &br);
             }
         }
     }

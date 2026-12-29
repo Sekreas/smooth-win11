@@ -176,13 +176,13 @@ pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
 }
 
 /// Where a dragged thing belongs, given the centres of all things in order (its own included).
-/// A neighbour gives way only once the pointer passes its centre.
+/// A neighbour gives way as soon as the thing is closer to its place than to the one it came from. `x`: the middle of the thing.
 pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
     let mut i = from;
-    while i + 1 < centres.len() && x > centres[i + 1] {
+    while i + 1 < centres.len() && x > (centres[i] + centres[i + 1]) / 2.0 {
         i += 1;
     }
-    while i > 0 && x < centres[i - 1] {
+    while i > 0 && x < (centres[i] + centres[i - 1]) / 2.0 {
         i -= 1;
     }
     i
@@ -421,12 +421,14 @@ mod tests {
         assert_eq!(fit_apps(3, 40.0, 10.0, 0.0), 0);
     }
     #[test]
-    fn neighbours_wait_for_the_pointer() {
+    fn neighbours_give_way_half_way_there() {
         let c = [20.0, 60.0, 100.0, 140.0];
-        assert_eq!(drop_index(&c, 1, 95.0), 1);
-        assert_eq!(drop_index(&c, 1, 101.0), 2);
+        assert_eq!(drop_index(&c, 1, 79.0), 1);
+        assert_eq!(drop_index(&c, 1, 81.0), 2);
         assert_eq!(drop_index(&c, 1, 500.0), 3);
         assert_eq!(drop_index(&c, 3, 19.0), 0);
+        // Once it is there, the same point does not send it back.
+        assert_eq!(drop_index(&c, 2, 81.0), 2);
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);

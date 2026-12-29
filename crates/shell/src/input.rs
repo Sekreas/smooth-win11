@@ -44,13 +44,13 @@ pub enum Grab {
         pin: Option<Tile>,
         take: Option<u64>,
     },
-    /// The slider and its box, and whether it is one of the thick ones.
-    Slide(Slide, Rect, bool),
+    /// The slider and its box.
+    Slide(Slide, Rect),
     Text(Field, Slot),
     /// A list by the mark at its edge, and how far down the mark.
     Scroll(Slot, f32),
-    /// An app being moved along the bar, by its picture.
-    App(String, isize),
+    /// An app being moved along the bar, by its picture, and how far from its middle it is held.
+    App(String, isize, f32),
     /// A tile of Start, and its picture once it moves.
     Start {
         win: isize,
@@ -178,7 +178,8 @@ impl App {
             let at = self.screens[n].along(self.last);
             self.screens[n].touched(self.motion, at);
         }
-        self.after(Tick::Reveal, 30);
+        // Long enough that a pointer on its way to a button near the edge does not call it.
+        self.after(Tick::Reveal, 200);
     }
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
@@ -229,11 +230,18 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
-                    (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG && !self.st.cfg.bar.locked => {
-                        let place = *place;
+                    (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
+                        let (place, from) = (*place, along((*px, *py)));
+                        let middle = self.screens[n].surface(Slot::Bar(Island::Apps)).and_then(|s| s.page.out.sprites.iter().find(|p| p.key == key).map(|p| p.r.offset(s.rect.x, s.rect.y)));
+                        let grip = middle.map_or(0.0, |r| from - along(r.center_point()));
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
-                        self.grab = Grab::App(key, h);
+                        // Nothing lights up or grows on the way.
+                        self.point(n, None);
+                        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, &key, Poke::Lift));
+                        self.st.carried = Some(key.clone());
+                        self.dirty |= topic::APPS;
+                        self.grab = Grab::App(key, h, grip);
                         self.drag_app(n, at);
                     }
                     (slot, Some(key)) if far > APP_DRAG && *slot != Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked => {
@@ -243,7 +251,7 @@ impl App {
                         self.feel(n, slot, place, None);
                         self.point(n, None);
                         self.grab = Grab::Tray;
-                        self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray), to: TrayDrop::Keep });
+                        self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray) || slot == Slot::Bar(Island::Status) && self.is_island(n, slot), to: TrayDrop::Keep });
                         self.dirty |= topic::TRAY;
                         self.drag_tray();
                     }
@@ -269,9 +277,9 @@ impl App {
                     _ => {}
                 }
             }
-            Grab::Slide(s, r, thick) => {
-                let (s, r, thick) = (s.clone(), *r, *thick);
-                self.slide(&s, r, thick, x);
+            Grab::Slide(s, r) => {
+                let (s, r) = (s.clone(), *r);
+                self.slide(&s, r, x);
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -572,6 +580,28 @@ impl App {
         self.shown.tip = tip.zip(now).map(|(p, (t, from))| Panel { what: What::Tip(t), from, ..p });
         true
     }
+    /// The volume and the brightness say what they are set to while the pointer is there.
+    pub fn point_at_level(&mut self) {
+        let spot = self.hover.and_then(|(win, slot, place)| self.screens[self.index(win)?].spot(slot, place?));
+        let now = spot.and_then(|(s, _)| match &s.act {
+            Act::Slide(s @ (Slide::Volume | Slide::Brightness(_))) => Some(s.clone()),
+            _ => None,
+        });
+        if self.st.sliding != now {
+            self.st.sliding = now;
+            self.dirty |= topic::SOUND;
+        }
+    }
+    /// The preview under the pointer has a button to close its window.
+    pub fn point_at_preview(&mut self) {
+        let among = matches!(self.panel(), Some(What::Windows(_))) && matches!(self.hover, Some((_, Slot::Pop, _)));
+        let spot = self.hover.filter(|_| among).and_then(|(win, slot, place)| self.screens[self.index(win)?].spot(slot, place?));
+        let now = spot.and_then(|(s, _)| window_of(&s.act));
+        if self.st.over != now {
+            self.st.over = now;
+            self.dirty |= topic::APPS;
+        }
+    }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
         let Some((win, slot, Some(place))) = self.hover else { return };
@@ -663,6 +693,12 @@ impl App {
                 return self.leave_menu();
             }
         }
+        // The settings behind another panel come forward again, and that one goes.
+        if self.shown.back.is_some() && matches!(hit, Some((Slot::Sheet, _))) && self.st.start_folder.is_none() {
+            let before = self.before;
+            self.close(false);
+            self.before = before;
+        }
         if beside(self.panel(), hit) {
             self.end_switch(true);
             win::capture(Some(h));
@@ -736,9 +772,8 @@ impl App {
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
-                let thick = spot.r.h > 26.0;
-                self.slide(s, r, thick, x);
-                Grab::Slide(s.clone(), r, thick)
+                self.slide(s, r, x);
+                Grab::Slide(s.clone(), r)
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
@@ -751,7 +786,7 @@ impl App {
                 }
                 self.feel(n, slot, place, Some((x, y)));
                 // Next to its icons the island of the tray is taken itself. What is below them is the edge of the screen and counts as the icon.
-                let beside = slot == Slot::Bar(Island::Tray) && r.contains(x, y) && !r.center(24.0, 24.0).contains(x, y);
+                let beside = (slot == Slot::Bar(Island::Tray) || slot == Slot::Bar(Island::Status) && self.is_island(n, slot)) && r.contains(x, y) && !r.center(24.0, 24.0).contains(x, y);
                 let drag = spot.drag.clone().filter(|_| !beside);
                 let pin = match &spot.act {
                     Act::StartTile(tile) => Some(tile.clone()),
@@ -847,7 +882,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::App(..) => self.drop_app(n),
             Grab::Start { win, .. } => {
                 self.cancel(Tick::StartGroup);
                 self.dirty |= topic::SEARCH;
@@ -882,9 +917,9 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, win) => {
+            Grab::App(_, win, _) => {
                 if let Some(n) = self.index(win) {
-                    self.drop_app(n, &id);
+                    self.drop_app(n);
                 }
             }
             Grab::Start { win, .. } => {
@@ -912,9 +947,11 @@ impl App {
     fn leftward(&self, s: &Slide) -> bool {
         self.st.rtl && !matches!(s, Slide::Seek)
     }
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
+    fn slide(&mut self, s: &Slide, r: Rect, x: f32) {
         let x = if self.leftward(s) { r.x + r.right() - x } else { x };
-        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
+        // The mark of a song goes to the very ends of its line.
+        let end = if matches!(s, Slide::Seek) { 0.0 } else { crate::ui::KNOB };
+        let v = (x - r.x - end) / (r.w - 2.0 * end);
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
@@ -1018,8 +1055,9 @@ impl App {
 
     /// `x`: where along the bar the pointer is, also for the two after this.
     fn drag_app(&mut self, n: usize, x: f32) {
-        let Grab::App(key, _) = &self.grab else { return };
-        let key = key.clone();
+        let Grab::App(key, _, grip) = &self.grab else { return };
+        // It stays under the pointer the way it was taken.
+        let (key, x) = (key.clone(), x - grip);
         let (scale, edge) = (self.screens[n].scale, self.screens[n].edge);
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let start = edge.turn((s.rect.x, s.rect.y)).0;
@@ -1028,21 +1066,28 @@ impl App {
         let all: Vec<_> = s.page.out.spots.iter().filter_map(|p| Some((p, p.drag.as_ref()?, p.act.app()?))).collect();
         let Some(from) = all.iter().position(|c| *c.1 == key) else { return };
         let centres: Vec<(String, f32)> = all.iter().map(|(p, _, id)| (id.to_string(), way * (edge.turn(p.r.center_point()).0 + start))).collect();
+        // With a title the picture is not in the middle of its place.
+        let beside = s.page.out.sprites.iter().find(|p| p.key == key).map_or(0.0, |p| way * (edge.turn(all[from].0.r.center_point()).0 - edge.turn(p.r.center_point()).0));
         // Not over the Start button or another island.
-        let at = way * (way * x).clamp(centres[0].1, centres[centres.len() - 1].1) - start;
+        let middle = (way * x + beside).clamp(centres[0].1, centres[centres.len() - 1].1);
+        let at = way * (middle - beside) - start;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.carry(edge, &key, at, scale));
         // The others make room.
-        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, way * x);
+        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, middle);
         // The windows of an app stay together.
         if centres[to].0 != centres[from].0 {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &centres[from].0), place(&self.st, &centres[to].0)) {
-                move_item(&mut self.st.order, a, b);
-                self.windows();
+                // Several moves can come before the icons are painted anew, and they are not to undo each other.
+                if (a < b) == (from < to) {
+                    move_item(&mut self.st.order, a, b);
+                    self.windows();
+                }
             }
         }
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    fn drop_app(&mut self, n: usize) {
+        self.st.carried = None;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
@@ -1237,6 +1282,9 @@ impl App {
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
+        if self.st.sound.device.is_empty() {
+            return;
+        }
         let _ = self.to.audio.send(audio::Cmd::Step(steps));
         self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
         if steps > 0 {
@@ -1590,7 +1638,11 @@ impl App {
     pub fn front(&self) -> Option<(usize, Slot)> {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
-        let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
+        let slot = {
+            // The settings behind a panel do not have the keyboard.
+            let behind = self.shown.back.is_some() && self.st.start_folder.is_none();
+            [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| !(behind && *s == Slot::Sheet) && self.screens[n].surface(*s).is_some())
+        };
         Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
@@ -1810,19 +1862,7 @@ impl App {
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
-            Key::Notifications => {
-                if self.screen(self.here()).is_some_and(|s| crate::views::crowded_out(&self.st, s.ctx)) {
-                    self.st.month = false;
-                }
-                if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
-                    self.set_field(None);
-                    self.st.tab = Tab::Notes;
-                    self.open(What::Home, Some(self.here()), None);
-                } else {
-                    self.st.tab = Tab::Notes;
-                    toggle(self, What::Home, false);
-                }
-            }
+            Key::Notifications => toggle(self, What::Notices, false),
             Key::Tray => {
                 let here = self.here();
                 let arrow = self.screens.iter().any(|s| s.m.id == here && !crate::views::bar::other_tray(&self.st, s.ctx).is_empty());
@@ -1839,6 +1879,7 @@ impl App {
             }
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
+            Key::Mute if self.st.sound.device.is_empty() => {}
             Key::Mute => {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.st.sound.muted ^= true;
@@ -2234,7 +2275,7 @@ impl App {
         if files && matches!(on, Some(Act::Url(to)) if to == crate::views::bar::BIN) {
             return Some(Goal::Bin);
         }
-        if load == Load::Programs && slot == Slot::Bar(Island::Apps) && !self.st.cfg.bar.locked {
+        if load == Load::Programs && slot == Slot::Bar(Island::Apps) {
             let s = self.screens[n].surface(slot)?;
             let along = |p: (f32, f32)| self.screens[n].edge.turn(p).0;
             let at = along((x - s.rect.x, y - s.rect.y));

@@ -519,11 +519,19 @@ fn capture(me: u32, app: &str, post: &Post<[f32; BANDS]>, flat: &mut bool) -> Re
         let mut ring = vec![0f32; N];
         let mut at = 0;
         let mut dance = Dance::default();
+        // On many outputs the sound comes as quiet as it is turned down to, and then so are its peaks.
+        let turned: Option<IAudioEndpointVolume> = d.Activate(CLSCTX_ALL, None).ok();
+        let mut beat = 0u32;
         while LISTENING.load(Relaxed) == me {
             std::thread::sleep(Duration::from_millis(33));
             if LISTENING.load(Relaxed) != me {
                 break;
             }
+            if beat.is_multiple_of(30) {
+                let db = turned.as_ref().and_then(|v| v.GetMasterVolumeLevel().ok()).unwrap_or(0.0);
+                dance.faint = (FAINT + db.min(0.0)).max(LEAST);
+            }
+            beat = beat.wrapping_add(1);
             let mut any = false;
             while cap.GetNextPacketSize()? > 0 {
                 let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
@@ -558,6 +566,8 @@ const SILENCE: f32 = -120.0;
 const SPAN: f32 = 22.0;
 /// Anything whose peaks are lower than this is shown as quiet, not blown up.
 const FAINT: f32 = -38.0;
+/// The same with the volume turned down as far as it goes. Below that is only noise.
+const LEAST: f32 = -90.0;
 
 /// Turns loudness into the height of the bars.
 struct Dance {
@@ -565,10 +575,11 @@ struct Dance {
     top: [f32; BANDS],
     out: [f32; BANDS],
     quiet: u32,
+    faint: f32,
 }
 impl Default for Dance {
     fn default() -> Dance {
-        Dance { top: [FAINT; BANDS], out: [0.0; BANDS], quiet: 0 }
+        Dance { top: [LEAST; BANDS], out: [0.0; BANDS], quiet: 0, faint: FAINT }
     }
 }
 impl Dance {
@@ -576,9 +587,9 @@ impl Dance {
     fn step(&mut self, db: [f32; BANDS]) -> Option<[f32; BANDS]> {
         for (t, db) in self.top.iter_mut().zip(db) {
             // It takes some ten seconds to get used to a quieter song.
-            *t = (*t - 0.1).max(db).max(FAINT);
+            *t = (*t - 0.1).max(db).max(self.faint);
         }
-        let loudest = self.top.iter().copied().fold(FAINT, f32::max);
+        let loudest = self.top.iter().copied().fold(self.faint, f32::max);
         for ((o, db), t) in self.out.iter_mut().zip(db).zip(self.top) {
             // Mostly against its own peaks, and a little against the loudest band, so that a deep voice still looks deep.
             let top = t * 0.8 + loudest * 0.2;

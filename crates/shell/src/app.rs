@@ -164,6 +164,10 @@ const TOLD: Duration = Duration::from_millis(3500);
 const LOOK: u64 = 6 * 60 * 60_000;
 
 const CONFIG: &str = "config.toml";
+/// How long a bar that was called waits for the pointer to come to one of its islands.
+const COMING: Duration = Duration::from_millis(1200);
+/// So many quiet messages about the music in a row, at 30 a second, and its bars sway on their own.
+const FAINT: u32 = 15;
 const TODOS: &str = "todos.json";
 const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
@@ -352,6 +356,10 @@ pub struct App {
     looks: u32,
     /// The player whose sound moves the bars.
     listening: Option<String>,
+    /// When the pointer called the bar from the edge.
+    called_at: Option<Instant>,
+    /// How many times in a row there was next to nothing to hear.
+    faint: u32,
     /// Whether the volume of single programs can be seen.
     mixing: bool,
     /// Songs whose words were asked for, `None` until there is an answer.
@@ -534,6 +542,8 @@ impl App {
             visible: true,
             looks: 0,
             listening: None,
+            faint: FAINT,
+            called_at: None,
             mixing: false,
             songs: HashMap::new(),
             wish: String::new(),
@@ -678,6 +688,8 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.point_at_level();
+        self.point_at_preview();
         if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
@@ -875,12 +887,16 @@ impl App {
         // Also during a game: a screen that it covers shows no wave, and the others are still looked at. While the keys of
         // the music are there, the wave is only away for a moment.
         let wave = self.st.keys.is_some() || self.screens.iter().any(|s| s.has_wave());
-        let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
+        let dance = self.visible && playing && self.st.dances() && wave;
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
             if let Some(app) = player {
                 audio::listen(app, self.link.post(Msg::Levels));
+                self.faint = FAINT;
+                for s in &self.screens {
+                    s.sway();
+                }
             } else {
                 audio::stop_listening();
                 self.st.levels = [0.0; os::audio::BANDS];
@@ -1033,7 +1049,8 @@ impl App {
             Tick::Reveal => {
                 // A window may have come into the corner by now.
                 self.look_around();
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_rim(s)) {
+                    self.called_at = Some(Instant::now());
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
@@ -1597,6 +1614,16 @@ impl App {
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
                 st.levels = v;
                 let flat = v == [0.0; os::audio::BANDS];
+                // Too little to see, for half a second: they sway instead, until there is clearly something to dance to.
+                let high = v.iter().copied().fold(0.0, f32::max);
+                self.faint = if high > 0.3 || high > 0.15 && self.faint < FAINT { 0 } else { self.faint.saturating_add(1) };
+                if st.dances() && (flat || self.faint >= FAINT) {
+                    if flat || self.faint == FAINT {
+                        self.faint = FAINT;
+                        self.screens.iter().for_each(Overlay::sway);
+                    }
+                    return;
+                }
                 for s in self.screens.iter().filter(|s| flat || s.has_wave()) {
                     s.levels(&v, Duration::from_millis(60));
                 }
@@ -1997,6 +2024,7 @@ impl App {
         };
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+            "glass" => Some(smooth_core::color::Palette::FROST),
             // The file can say any colour, also one that would be lost on dark glass.
             c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
         };
@@ -2116,6 +2144,7 @@ impl App {
         (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
         self.st.keys = None;
         self.grab = crate::input::Grab::None;
+        self.st.carried = None;
         self.st.pin_drag = None;
         self.st.start_folder = None;
         self.cancel(Tick::StartGroup);
@@ -2257,7 +2286,7 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
-        keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
+        keys::NOTES.store(on, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
         if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
@@ -2507,7 +2536,7 @@ impl App {
         if changed {
             self.game = game;
             if game {
-                self.close(false);
+                self.close_all();
                 self.take_keys();
             } else {
                 self.take_over();
@@ -2534,8 +2563,9 @@ impl App {
             self.leave_to_game();
         }
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
-            self.close(false);
+        let settings = self.shown.back.as_ref().or(self.shown.panel.as_ref()).filter(|p| matches!(p.what, What::Settings(_)));
+        if settings.is_some_and(|p| self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
+            self.close_all();
         }
         self.aside();
     }
@@ -2568,7 +2598,11 @@ impl App {
                 away,
                 revealed: self.revealed == Some(id),
                 used: called || panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true)
+                    || self.shown.back.as_ref().is_some_and(|p| p.monitor == id)
+                    || cargo
+                    || s.card(&self.st).is_some()
+                    || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(id, full),
             });
             if s.side != side {
@@ -2588,7 +2622,7 @@ impl App {
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
-        let shot = st.shot.is_some_and(|s| s.until > now) || st.hint.as_ref().is_some_and(|h| h.until > now);
+        let shot = st.cfg.alerts.card == Corner::Off && st.shot.is_some_and(|s| s.until > now) || st.hint.as_ref().is_some_and(|h| h.until > now);
         let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
         let typing = st.keyboard_until.is_some_and(|t| t > now);
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
@@ -2620,7 +2654,15 @@ impl App {
     fn near(&self, s: &Overlay) -> bool {
         // The pill of an upright bar can be much deeper than the others.
         let on_it = s.edge.upright() && matches!(self.hover, Some((w, Slot::Bar(_), _)) if w == s.input);
-        on_it || self.depth(s).is_some_and(|d| (d as f32) < (72.0 + self.st.cfg.bar.distance) * s.scale)
+        // Beside the islands there are the buttons of the window below, such as the sheets of a table. There is time to get
+        // from the edge to an island, and after that only the islands count.
+        let deep = self.depth(s).is_some_and(|d| (d as f32) < (72.0 + self.st.cfg.bar.distance) * s.scale);
+        let coming = self.called_at.is_some_and(|t| t.elapsed() < COMING) || self.at_rim(s);
+        on_it || deep && (coming || s.over_island(&self.st, self.pointer()))
+    }
+    /// Whether the pointer is at the very edge, as far as it goes.
+    fn at_rim(&self, s: &Overlay) -> bool {
+        self.depth(s).is_some_and(|d| d <= 2)
     }
 
     fn power(&mut self) -> bool {
@@ -2688,7 +2730,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Calendar | What::Quick(_) => Island::Status,
+            What::Weather | What::Calendar | What::Notices | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -2706,6 +2748,12 @@ impl App {
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
+        // The settings stay open behind it.
+        if matches!(what, What::Settings(_)) {
+            self.shown.back = None;
+        } else if let Some(p) = self.shown.panel.take_if(|p| matches!(p.what, What::Settings(_))) {
+            self.shown.back = Some(p);
+        }
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.cover();
         // Before the keyboard: a hidden window cannot have it.
@@ -2823,6 +2871,7 @@ impl App {
                     _ => {}
                 }
             }
+            What::Notices => self.st.unfolded = None,
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
@@ -2849,6 +2898,25 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        // Making way for something else is not meant for the settings. They are a window of their own.
+        if !back && matches!(self.panel(), Some(What::Settings(_))) {
+            self.end_peek();
+            self.clear_tray_menu();
+            self.close_menu();
+            self.shown.tip = None;
+            self.commit_field();
+            self.set_field(None);
+            self.dirty |= topic::VIEW;
+            return;
+        }
+        self.finish(back);
+    }
+    /// The settings go too, wherever they are.
+    fn close_all(&mut self) {
+        self.shown.back = None;
+        self.finish(false);
+    }
+    fn finish(&mut self, back: bool) {
         self.end_peek();
         if matches!(self.grab, crate::input::Grab::Start { .. }) {
             win::capture(None);
@@ -2858,6 +2926,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        self.shown.panel = self.shown.back.take();
         self.cover();
         match p.what {
             What::Switcher => self.clear_switch(),
@@ -2868,7 +2937,9 @@ impl App {
         self.set_field(None);
         self.st.start_folder = None;
         self.forget_password();
-        self.st.only = None;
+        if self.shown.panel.is_none() {
+            self.st.only = None;
+        }
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }
@@ -3020,7 +3091,11 @@ impl App {
         self.st.cfg.alerts.quiet_shared && os::privacy::shared()
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
+        self.focused() || self.shared()
+    }
+    /// Whether the user wants to be left alone.
+    pub fn focused(&self) -> bool {
+        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -3067,7 +3142,7 @@ impl App {
         if alerts.flashing && !told && !alerts.muted.iter().chain(&alerts.no_flash).any(|m| m == id) {
             let app = self.st.app_name(id);
             let body = tr("Wants your attention").into();
-            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
+            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, picture: None, click: None, source: None, tray: None, asks: false });
             if let Some(t) = self.st.toast.as_mut().filter(|t| t.note.aumid == id) {
                 t.to = To::Flash;
             }
@@ -3097,7 +3172,7 @@ impl App {
         all.next().filter(|_| all.next().is_none()).cloned()
     }
     /// The screen that tells about what has just come; none if all of them do.
-    fn teller(&self) -> Option<isize> {
+    pub fn teller(&self) -> Option<isize> {
         let on = match self.st.cfg.alerts.screen {
             TellOn::All => return None,
             TellOn::Main => self.st.main,
@@ -3125,6 +3200,7 @@ impl App {
             body: body.into(),
             at: util::now(),
             face: None,
+            picture: None,
             click: None,
             source: None,
             tray: None,
@@ -3249,7 +3325,7 @@ impl App {
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, asks: false });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, picture: None, click: None, source: None, tray: icon, asks: false });
                 }
             }
         }

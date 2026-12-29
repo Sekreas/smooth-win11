@@ -156,6 +156,9 @@ pub struct Palette {
     pub line: Color,
     pub accent: Color,
     pub on_accent: Color,
+    /// What larger things that are on are filled with, and what is written there: the accent, or lighter glass.
+    pub fill: Color,
+    pub on_fill: Color,
     /// Glass tint, top and bottom.
     pub tint: (Color, Color),
     /// The opaque fallback when Windows' transparency effects are off.
@@ -171,12 +174,14 @@ pub struct Palette {
 
 impl Palette {
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
-        let (h, _, _) = accent.hsl();
+        let (h, s, _) = accent.hsl();
+        // A grey has no hue, and what it would say is red.
+        let some = if s < 0.1 { 0.0 } else { 1.0 };
         let strength = strength.clamp(0.3, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.16, 0.075);
-            let deep = Color::from_hsl(h, 0.20, 0.055);
+            let base = Color::from_hsl(h, 0.16 * some, 0.075);
+            let deep = Color::from_hsl(h, 0.20 * some, 0.055);
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
@@ -190,8 +195,10 @@ impl Palette {
                 line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
+                fill: accent,
+                on_fill: on_accent,
                 tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
-                solid: Color::from_hsl(h, 0.10, 0.09),
+                solid: Color::from_hsl(h, 0.10 * some, 0.09),
                 rim: (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.048)),
                 edge: None,
                 good: rgb(0x4ade80),
@@ -201,7 +208,7 @@ impl Palette {
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = Color::from_hsl(h, 0.30, 0.97);
+            let base = Color::from_hsl(h, 0.30 * some, 0.97);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
@@ -219,8 +226,10 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
-                solid: Color::from_hsl(h, 0.16, 0.95),
+                fill: accent,
+                on_fill: Color::WHITE,
+                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35 * some, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
+                solid: Color::from_hsl(h, 0.16 * some, 0.95),
                 rim: (Color::WHITE.alpha(0.7), Color::WHITE.alpha(0.21)),
                 edge: None,
                 good: rgb(0x16a34a),
@@ -228,6 +237,17 @@ impl Palette {
                 bad: rgb(0xdc2626),
             }
         }
+    }
+    /// The grey for `frosted`: calm on dark glass, also in the evening.
+    pub const FROST: Color = rgb(0x8e8e94);
+    /// What is on is lighter glass instead of a colour.
+    pub fn frosted(self) -> Self {
+        if !self.dark {
+            return Self { fill: Color::BLACK.alpha(0.13), on_fill: self.text, ..self };
+        }
+        // Pure white letters would be the brightest thing left.
+        let text = rgb(0xdcdce0);
+        Self { text, dim: Color::WHITE.alpha(0.60), fill: Color::WHITE.alpha(0.15), on_fill: text, ..self }
     }
     /// Only the colours of the theme, and nothing that lets the desktop shine through.
     pub fn contrast(c: Contrast) -> Self {
@@ -247,6 +267,8 @@ impl Palette {
             line: c.text,
             accent,
             on_accent,
+            fill: accent,
+            on_fill: on_accent,
             tint: (c.window, c.window),
             solid: c.window,
             rim: (c.text, c.text),

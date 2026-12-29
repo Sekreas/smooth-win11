@@ -352,7 +352,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "quick-all" => {
             st.cfg.quick.tiles = smooth_core::config::Tile::ALL.to_vec();
-            st.cfg.quick.percent = true;
             What::Quick(Quick::Main)
         }
         "tray-quick" | "tray-pins" | "tray-bar" | "tray-arrow" => {
@@ -540,7 +539,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
                     "download" => {
-                        let note = os::notify::Note { title: "win.ini".into(), body: format!("{} · 2.4 MB", tr("Downloaded")), aumid: String::new(), face: None, source: None, ..st.notes[0].clone() };
+                        let note = os::notify::Note {
+                            title: "win.ini".into(),
+                            body: format!("{} · 2.4 MB", tr("Downloaded")),
+                            aumid: String::new(),
+                            face: None,
+                            picture: None,
+                            source: None,
+                            ..st.notes[0].clone()
+                        };
                         st.toast = Some(Toast { note, until: soon, to: To::File(r"C:\Windows\win.ini".into()) })
                     }
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
@@ -1135,6 +1142,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         body: body.into(),
         at: utc - ago,
         face: None,
+        picture: None,
         click: None,
         source: None,
         asks: false,

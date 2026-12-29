@@ -250,6 +250,8 @@ pub struct Out {
     pub verse: Option<(Rect, String, TextStyle)>,
     /// What belongs in the middle of the scrolled part.
     pub centre: Option<Rect>,
+    /// The mark of a scrolled part is there all the time, and its rows do not fade at the edges.
+    pub steady: bool,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }
@@ -293,9 +295,17 @@ pub enum Kind {
     Quiet,
 }
 
+/// How large the knob of a slider is, from its middle. It stays within the line at both ends.
+pub const KNOB: f32 = 7.0;
+/// Where the knob is.
+pub fn knob(r: Rect, v: f32) -> f32 {
+    r.x + KNOB + (r.w - 2.0 * KNOB) * v
+}
+
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         p.mirror(st.rtl);
+        p.soften(st.cfg.look.corners / 100.0);
         Ui { p, st, c: st.pal, out: Out::default(), ctx }
     }
     /// What the view declared, where it really is on the page. Until then all places count from the side where one begins to
@@ -348,6 +358,13 @@ impl<'a, 'p> Ui<'a, 'p> {
             None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
         }
     }
+    /// A tile or a button that is on: the accent, or lighter glass with a thin rim.
+    pub fn lit(&self, r: Rect, radius: f32) {
+        self.p.fill(r, radius, self.c.fill);
+        if self.c.fill.a < 1.0 {
+            self.p.stroke(r, radius, 1.0, self.c.fill.alpha(0.14));
+        }
+    }
     /// The same in the colour of a song, fading towards the end of the line.
     pub fn wash(&self, r: Rect, radius: f32, tint: Color, to: f32) {
         match self.c.edge {
@@ -357,6 +374,8 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
+        // What lights up has the corners of what is painted there.
+        let glow = glow * self.st.cfg.look.corners / 100.0;
         self.out.spots.push(Spot {
             r,
             act,
@@ -382,11 +401,12 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
-            Kind::Primary => (self.c.accent, self.c.on_accent),
+            Kind::Primary => (self.c.fill, self.c.on_fill),
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        // A little less than half, or it would count as round as a whole.
+        let q = (r.h / 2.0 - 0.5).min(14.0);
         if kind == Kind::Normal {
             self.plate(r, q, bg);
         } else {
@@ -420,21 +440,55 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
-    /// A thick slider with an icon inside.
-    pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) -> &mut Spot {
+    /// A thin line with a knob, the same everywhere.
+    pub fn slider(&mut self, r: Rect, value: f32, label: &str, slide: Slide) -> &mut Spot {
         let v = value.clamp(0.0, 1.0);
-        let q = r.h / 2.0;
-        self.plate(r, q, self.c.track);
-        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
-        if let Some(gl) = glyph {
-            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
-        }
-        let s = self.spot(r, label, q, Act::Slide(slide));
+        let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
+        let x = knob(r, v);
+        self.p.fill(b, 3.0, self.c.track);
+        self.p.fill(rect(b.x, b.y, x - b.x, b.h), 3.0, self.c.accent);
+        self.p.circle(x, b.cy(), KNOB, self.c.accent.mix(self.c.text, if self.c.fill.a < 1.0 { 0.2 } else { 0.35 }));
+        // Easier to hit than the line.
+        let s = self.spot(r.center(r.w, r.h.min(26.0)), label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
         s.value = v;
         s
+    }
+    /// An icon, with the same bell everywhere.
+    pub fn sign(&self, glyph: char, r: Rect, size: f32, col: Color) {
+        if glyph == g::BELL {
+            self.bell(r, (size * 1.15).round(), false, false, col);
+        } else {
+            self.p.icon(glyph, r, size, col);
+        }
+    }
+    /// How loud it is. The waves that are missing stay faintly visible, so that it neither moves nor gets smaller.
+    pub fn volume(&self, glyph: char, r: Rect, size: f32, col: Color) {
+        if g::VOLUME.contains(&glyph) {
+            self.p.icon(g::VOLUME[3], r, size, col.alpha(col.a * 0.3));
+        }
+        self.p.icon(glyph, r, size, col);
+    }
+    /// A slider that has nothing to change.
+    pub fn no_slider(&self, r: Rect) {
+        self.p.fill(rect(r.x, r.cy() - 3.0, r.w, 6.0), 3.0, self.c.track);
+        self.p.circle(knob(r, 0.0), r.cy(), KNOB, self.c.solid.alpha(1.0).mix(self.c.text.alpha(1.0), 0.35));
+    }
+    /// The bell of the notifications. It sleeps while nothing may disturb, and is `full` when something waits.
+    pub fn bell(&self, r: Rect, size: f32, quiet: bool, full: bool, col: Color) {
+        use crate::views::bell::*;
+        let shape = match (quiet, full) {
+            (false, false) => BELL,
+            (false, true) => BELL_FULL,
+            (true, false) => BELL_QUIET,
+            (true, true) => BELL_QUIET_FULL,
+        };
+        self.p.shape(shape, 20.0, r, size, col);
+    }
+    /// What lies on top of something else and must not let it through, unlike the other colours.
+    pub fn opaque(&self) -> Color {
+        self.c.solid.alpha(1.0).mix(self.c.text.alpha(1.0), 0.16)
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.plate(r, 12.0, self.c.well);
@@ -459,7 +513,8 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        let q = (r.h / 2.0).min(14.0);
+        // A little less than half, or it would count as round as a whole.
+        let q = (r.h / 2.0 - 0.5).min(14.0);
         self.plate(r, q, if on { self.c.raised } else { self.c.well });
         if on && self.c.edge.is_some() {
             self.chosen(r, q, 0.0);
@@ -533,7 +588,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             return;
         }
         let (k, b) = match i {
-            IconRef::Glyph(gl) => return self.p.icon(*gl, r, r.h * 0.56, self.c.text),
+            IconRef::Glyph(gl) => return self.sign(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) => (k, self.st.app_icon(k)),
             IconRef::File(k) => (k, self.st.icon(k)),
         };
@@ -573,7 +628,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
         let a = r.center(r.w - 40.0, 78.0);
-        self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
+        self.sign(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
         self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), 13.0, 600, self.c.dim);
         self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), 12.0, 400, self.c.faint);
     }
@@ -604,10 +659,11 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         // Four drops around a point, or four squares; the same in every language.
         Drawn::Mark | Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
+                // About as large as the pictures of the apps next to it.
+                let s = r.h * 0.37;
                 let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
                 let (round, colour) = match d {
-                    Drawn::Squares => (0.0, c.text),
+                    Drawn::Squares => (1.0, c.text),
                     _ => (s * 0.38, if (dx * dy > 0.0) != p.mirrored() { c.accent } else { c.accent.mix(c.text, 0.55) }),
                 };
                 p.fill(q, round, colour);

@@ -456,7 +456,7 @@ pub struct Look {
     /// How round the corners of islands and panels are, in per cent. At 0 they are square.
     pub corners: f32,
     pub border: Border,
-    /// `#rrggbb`; empty follows the wallpaper.
+    /// `#rrggbb`; empty follows the wallpaper, `windows` the settings there, and `glass` has no colour.
     pub accent: String,
     pub font: String,
     pub animations: Animations,
@@ -475,7 +475,7 @@ pub struct Bar {
     pub order: Vec<Island>,
     pub left: Vec<Island>,
     pub right: Vec<Island>,
-    /// Neither islands nor apps can be dragged to another place.
+    /// Neither islands nor the icons at the clock can be dragged to another place. Apps still can.
     pub locked: bool,
     pub all_screens: bool,
     /// What is different on single screens, by a name that stays the same when the computer starts again.
@@ -667,11 +667,11 @@ impl Bar {
     }
     /// Which of the ready-made layouts this is, in whatever order the islands are.
     pub fn layout(&self) -> Option<Layout> {
-        if self.left.is_empty() && self.right.iter().all(|i| *i == Island::ShowDesktop) {
-            return Some(Layout::Middle);
+        match [Island::Apps, Island::Pill, Island::Status].map(|i| self.zone(i)) {
+            [Some(Zone::Middle), Some(Zone::Middle), Some(Zone::Right)] => Some(Layout::Middle),
+            [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)] => Some(Layout::Windows),
+            _ => None,
         }
-        let at = [Island::Apps, Island::Pill, Island::Status].map(|i| self.zone(i));
-        (at == [Some(Zone::Left), Some(Zone::Middle), Some(Zone::Right)]).then_some(Layout::Windows)
     }
     /// Put the islands that are there into the places of a ready-made layout. Nothing changes if it is this one already.
     pub fn arrange(&mut self, to: Layout) {
@@ -682,13 +682,11 @@ impl Bar {
         let is = |i: &Island| self.zone(*i).is_some();
         let widgets = || self.islands().filter(|i| !i.fixed() && !matches!(i, Tray | ShowDesktop));
         let status = [Tray, Status].into_iter().filter(is);
+        // They only differ in where Start and the apps are, as the taskbar of Windows does.
+        let right = widgets().chain(status).chain([ShowDesktop]).collect();
         (self.left, self.order, self.right) = match to {
-            Layout::Middle => {
-                // As at the beginning: the limits come after the apps, all the others before the clock.
-                let row = widgets().filter(|i| *i != Ai).chain(status).chain([Pill, Apps]).chain(widgets().filter(|i| *i == Ai));
-                (vec![], row.collect(), [ShowDesktop].into_iter().filter(is).collect())
-            }
-            Layout::Windows => (vec![Apps], vec![Pill], widgets().chain(status).chain([ShowDesktop]).collect()),
+            Layout::Middle => (vec![], vec![Apps, Pill], right),
+            Layout::Windows => (vec![Apps], vec![Pill], right),
         };
     }
     /// The islands of the beginning in their places. What was pinned to the bar stays pinned.
@@ -832,7 +830,7 @@ impl Bar {
     /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: most
     /// are so high that hardly an island would keep its place.
     pub fn floats(&self) -> bool {
-        self.floating_panels || self.edge.upright()
+        self.floating_panels || self.edge.upright() || self.zone(Island::Status) == Some(Zone::Right)
     }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
@@ -845,8 +843,11 @@ impl Bar {
 #[serde(default)]
 pub struct Status {
     pub seconds: bool,
+    /// Under another name than before, so that everybody begins with the date of Windows.
+    #[serde(rename = "date_form")]
     pub date: DateShows,
     /// The date goes below the time.
+    #[serde(rename = "date_below")]
     pub two_lines: bool,
     /// A click on the clock opens the calendar, and not all that the pill has.
     pub calendar: bool,
@@ -910,8 +911,6 @@ pub struct QuickCfg {
     /// Those that are shown, in their order.
     #[serde(deserialize_with = "known")]
     pub tiles: Vec<Tile>,
-    /// Write on the sliders how far they are.
-    pub percent: bool,
     /// The brightness slider sets every screen, and not only the one it is on.
     pub all_screens: bool,
     /// Play the sound of Windows when the volume slider is let go.
@@ -1190,21 +1189,15 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self {
-            tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility],
-            percent: false,
-            all_screens: false,
-            chime: false,
-            drives: true,
-        }
+        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], all_screens: false, chime: false, drives: true }
     }
 }
 impl Default for Status {
     fn default() -> Self {
         Self {
             seconds: false,
-            date: DateShows::Day,
-            two_lines: false,
+            date: DateShows::Windows,
+            two_lines: true,
             calendar: false,
             hidden: vec![],
             battery_percent: Percentage::Always,
@@ -1401,7 +1394,8 @@ impl Config {
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
-        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+        // The bell next to the clock always shows them.
+        self.home.notifications || self.alerts.in_pill || self.alerts.codes || self.bar.zone(Island::Status).is_some()
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.
@@ -1423,7 +1417,7 @@ impl Config {
         for part in [&mut self.look.shadows, &mut self.look.corners] {
             *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
         }
-        if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
+        if !matches!(self.look.accent.as_str(), "" | "windows" | "glass") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
@@ -1566,7 +1560,7 @@ mod tests {
     }
     #[test]
     fn one_thing_is_changed_and_the_rest_stays() {
-        let c = Config::default().with("status.date = \"full\"").unwrap();
+        let c = Config::default().with("status.date_form = \"full\"").unwrap();
         assert_eq!(c.status, Status { date: DateShows::Full, ..Default::default() });
         assert_eq!((c.bar, c.general), Default::default());
         assert!(Config::default().with("nothing.date = 1").is_none() && Config::default().with("full").is_none());
@@ -1746,7 +1740,8 @@ mod tests {
     fn a_ready_made_layout_moves_what_is_there() {
         use Island::*;
         let mut b = Bar::default();
-        assert_eq!(b.layout(), Some(Layout::Middle));
+        assert_eq!(b.layout(), None);
+        assert!(!b.floats());
         b.put(Github, Some(Zone::Middle));
         b.toggle_tray_pin("app:chat:1");
         b.arrange(Layout::Windows);
@@ -1756,8 +1751,9 @@ mod tests {
         b.arrange(Layout::Windows);
         assert_eq!((b.layout(), b.right[0]), (Some(Layout::Windows), Memory));
         b.arrange(Layout::Middle);
-        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Memory, Disk, Cpu, Github, Tray, Status, Pill, Apps, Ai][..], &[ShowDesktop][..]));
-        b.put(Status, Some(Zone::Right));
+        assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Apps, Pill][..], &[Memory, Disk, Cpu, Ai, Github, Tray, Status, ShowDesktop][..]));
+        assert!(b.layout() == Some(Layout::Middle) && b.floats());
+        b.put(Status, Some(Zone::Middle));
         assert_eq!(b.layout(), None);
         b.reset_layout();
         assert_eq!((&b.left[..], &b.order[..], &b.right[..]), (&[][..], &[Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ai][..], &[][..]));
@@ -1902,5 +1898,6 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+        assert_eq!(Config::parse("[look]\naccent = \"glass\"\n").look.accent, "glass");
     }
 }
