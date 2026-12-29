@@ -955,8 +955,8 @@ mod tests {
         st.cfg.home.media = false;
         assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);
         st.cfg.home.media = true;
-        ctx.h = 300.0;
-        assert_eq!(size(&st, ctx, &what).1, 210.0);
+        ctx.h = 280.0;
+        assert_eq!(size(&st, ctx, &what).1, 190.0);
     }
 
     #[test]

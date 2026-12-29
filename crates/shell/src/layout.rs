@@ -508,10 +508,12 @@ mod tests {
                     let (seat, whole) = (|n: usize| edge.seat((w, h), v[n].1), edge.turn((w, h)).0);
                     let all: Vec<_> = (0..v.len()).map(seat).collect();
                     assert!(all.windows(2).all(|p| p[0].end() + GAP <= p[1].at + 0.01), "{edge:?}: {v:?} on {w}");
-                    assert!(all.iter().all(|s| s.at >= MARGIN && s.end() <= whole - MARGIN) && v.iter().all(|(_, r)| r.y >= 0.0 && r.bottom() <= h), "{edge:?}: {v:?} on {w}");
+                    // The line for the desktop, at the end of the clock, goes closer to the end of the screen.
+                    let close = if edge.upright() { MARGIN } else { END };
+                    assert!(all.iter().all(|s| s.at >= MARGIN && s.end() <= whole - close + 0.01) && v.iter().all(|(_, r)| r.y >= 0.0 && r.bottom() <= h), "{edge:?}: {v:?} on {w}");
                     if grown.is_none() || edge.upright() {
                         assert_eq!((v[0].0, all[0].at), (Island::Apps, MARGIN));
-                        assert_eq!(all.last().unwrap().end(), whole - MARGIN);
+                        assert!((all.last().unwrap().end() - (whole - close)).abs() < 0.01, "{edge:?}: {v:?} on {w}");
                         for must in [Island::Pill, Island::Status, Island::Apps] {
                             assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
                         }

@@ -352,7 +352,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "quick-all" => {
             st.cfg.quick.tiles = smooth_core::config::Tile::ALL.to_vec();
-            st.cfg.quick.percent = true;
             What::Quick(Quick::Main)
         }
         "tray-quick" | "tray-pins" | "tray-bar" | "tray-arrow" => {

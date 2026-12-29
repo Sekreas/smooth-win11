@@ -1940,6 +1940,8 @@ mod tests {
         let mut st = State::new(Default::default(), plain());
         st.sound.volume = 0.4;
         let says = |st: &State| status(st).join(" · ");
+        assert_eq!(says(&st), "Not connected · No output");
+        st.sound.device = "Speakers".into();
         assert_eq!(says(&st), "Not connected · Volume 40%");
         st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(125) });
         assert_eq!(says(&st), "Not connected · Volume 40% · 78%, 2h 5m left");
