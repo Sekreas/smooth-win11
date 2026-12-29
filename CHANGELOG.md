@@ -3,6 +3,30 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+První verze upravené kopie Smooth, která vypadá a chová se víc jako Windows 11. Vychází ze Smooth 0.7.1.
+
+### Nové
+
+- Šipka, ikony v oznamovací oblasti, síť, zvuk, hodiny, zvoneček a čárka pro zobrazení plochy jsou v jednom ostrůvku vpravo.
+- Oznámení mají vlastní panel u hodin a v něm tlačítko Nerušit.
+- Nová barva „Sklo“: zapnuté věci jsou světlejší sklo a zbytek je klidně šedý. Najdeš ji v Nastavení → Vzhled.
+- Nové verze hledá Smooth jen v této kopii.
+
+### Změněné
+
+- Rychlé nastavení, slidery, směšovač hlasitosti a náhledy oken vypadají jako ve Windows 11.
+- Start a aplikace jsou přesně uprostřed a pilulka stojí vedle nich.
+- Aplikace se po liště přetahují jako ve Windows: drží tam, kde je chytíš, a ostatní plynule uhnou.
+- Zámek rozvržení drží ostrůvky a ikony u hodin. Aplikace jde přesouvat vždycky.
+- Zaoblení rohů z nastavení platí i pro zvýraznění a tlačítka.
+- Šedá a bílá barva už nebarví sklo do červena.
+
+### Odebrané
+
+- Volba „Zobrazovat procenta“. Slidery ukazují číslo, když na ně najedeš.
+
 ## 0.7.1
 
 ### Fixed
