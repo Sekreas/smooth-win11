@@ -243,7 +243,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 i(g::SEARCH, tr("Search"), Act::Open(What::Start)),
                 i(g::WINDOW, tr("Run"), Act::RunDialog),
                 None,
-                i(g::POWER, tr("Shut down or sign out"), Act::Open(What::Menu(Menu::Power))),
+                i(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
                 i(g::HIDE, tr("Show desktop"), Act::ShowDesktop),
             ]);
             v
@@ -314,19 +314,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let line = |(which, label): (Detail, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.ai.detail = which)));
             super::settings::details().map(line).into()
         }
-        Menu::Power => {
-            let mut v = vec![i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)), i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep))];
-            if st.can_hibernate {
-                v.push(i(g::HIBERNATE, tr("Hibernate"), Act::Session(Session::Hibernate)));
-            }
-            v.extend([
-                i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
-                None,
-                i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
-                i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
-            ]);
-            v
-        }
+        // The same four as in Start of Windows. The others are found by the search.
+        Menu::Power => vec![
+            i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
+            i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
+            i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
+        ],
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone())), i(g::HIDE, tr("Hide this icon"), super::quick::toggle_hidden(key.clone()))];

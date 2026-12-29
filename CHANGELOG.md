@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.3
+
+### Změněné
+
+- Nabídka napájení má čtyři položky jako ve Windows 11: Zamknout, Režim spánku, Vypnout a Restartovat. Hibernaci a odhlášení najde hledání ve Startu.
+
+### Odebrané
+
+- Tlačítko se zámkem ve Startu. Zamknout jde z nabídky napájení.
+
 ## 0.7.2
 
 První verze upravené kopie Smooth, která vypadá a chová se víc jako Windows 11. Vychází ze Smooth 0.7.1.
