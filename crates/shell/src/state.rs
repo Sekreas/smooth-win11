@@ -1162,9 +1162,10 @@ impl State {
         self.sender_of(&n.aumid, &n.app)
     }
     /// The notifications that whoever has looked into this app has seen. Not what waits for an answer, nor what a website says
-    /// through its browser.
-    pub fn read_in(&self, id: &str) -> Vec<u32> {
-        self.notes.iter().filter(|n| !n.asks && (n.source.is_none() || id.contains("._crx_")) && self.sender(n) == id).map(|n| n.id).collect()
+    /// through its browser. `window`: only what is about the conversation in this title.
+    pub fn read_in(&self, id: &str, window: Option<&str>) -> Vec<u32> {
+        let about = |n: &&os::notify::Note| window.is_none_or(|w| smooth_core::toast::about(w, &n.title, &n.body));
+        self.notes.iter().filter(about).filter(|n| !n.asks && (n.source.is_none() || id.contains("._crx_")) && self.sender(n) == id).map(|n| n.id).collect()
     }
     /// Is nothing to be said about it?
     pub fn mutes(&self, n: &os::notify::Note) -> bool {
@@ -1984,10 +1985,12 @@ pub mod tests {
         st.notes = vec![note(1, 50, None), note(2, 110, None), note(3, 120, None), note(4, 130, Some("example.org"))];
         let task = |windows: &[isize]| Task { id: "chat".into(), windows: windows.to_vec(), pinned: true };
         assert!(st.badge(&task(&[7])).is_none(), "nobody knows since when");
-        assert_eq!(st.read_in("chat"), [1, 2, 3], "a website is not read by opening its browser");
-        assert!(st.read_in("other").is_empty());
+        assert_eq!(st.read_in("chat", None), [1, 2, 3], "a website is not read by opening its browser");
+        assert!(st.read_in("other", None).is_empty());
         st.notes[0].asks = true;
-        assert_eq!(st.read_in("chat"), [2, 3], "a reminder waits for an answer");
+        assert_eq!(st.read_in("chat", None), [2, 3], "a reminder waits for an answer");
+        st.notes[1].title = "#general".into();
+        assert_eq!(st.read_in("chat", Some("general (Channel) - Work - Chat")), [2]);
         st.seen = [(String::new(), 0), ("chat".into(), 100)].into();
         assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into(), None)));
         st.tints = [("chat".into(), 0x3366cc)].into();
