@@ -1461,6 +1461,7 @@ mod tests {
             "general.welcomed",
             "games.exes",
             "bar.pins",
+            "bar.folders",
             "bar.start_pins",
             "bar.hidden_apps",
             "bar.always_show",
