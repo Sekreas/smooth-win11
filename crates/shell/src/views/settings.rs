@@ -1128,7 +1128,7 @@ fn alerts(l: &mut List) {
     l.toggle(tr("Over full screen"), tr("New ones and login codes also show over a video or a game"), cfg.alerts.over_full, |c| c.alerts.over_full ^= true);
     l.toggle(
         ours("Clear what was read in the app", "Uklidit přečtené v aplikaci"),
-        ours("Notifications of an app go once you have had it open for 3 seconds", "Oznámení aplikace zmizí, když ji máš 3 sekundy otevřenou"),
+        ours("Once you have had it open for 3 seconds. In Slack only those of the open conversation", "Když ji máš 3 sekundy otevřenou. Ve Slacku jen z otevřené konverzace"),
         cfg.alerts.clear_read,
         |c| c.alerts.clear_read ^= true,
     );

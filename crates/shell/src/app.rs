@@ -315,6 +315,8 @@ pub struct App {
     marks: tray::Badges,
     /// The music stopped because somebody focuses.
     hushed: bool,
+    /// The window whose conversation is being read, and its title.
+    reading: (isize, String),
     /// The files with limits of one's own.
     sources: Vec<(String, Option<os::files::Watch>)>,
     agents: [AgentsOf; Maker::ALL.len()],
@@ -536,6 +538,7 @@ impl App {
             early: HashMap::new(),
             marks: kept_badges(),
             hushed: false,
+            reading: Default::default(),
             sources: vec![],
             agents: Default::default(),
             unanswered: None,
@@ -1581,9 +1584,10 @@ impl App {
             self.screen_time();
             let before = std::mem::replace(&mut self.st.active, h);
             // What came while it was in front has been seen as well, unless it was only passed by.
-            if !self.waiting(Tick::Read) {
+            if self.converses(before) || !self.waiting(Tick::Read) {
                 self.read(before);
             }
+            self.reading = (h, wins::title(h));
             self.later(Tick::Read, 3000);
             for w in [before, h] {
                 if let Some(id) = self.st.owner.get(&w) {
@@ -3142,13 +3146,32 @@ impl App {
 
     // Things that happen to the user.
 
+    /// Whether the app of this window says which conversation is open.
+    fn converses(&self, window: isize) -> bool {
+        self.st.owner.get(&window).is_some_and(|id| smooth_core::toast::names_conversations(id))
+    }
     /// The notifications of the app this window belongs to have been read there. Nobody has while nobody is at the computer.
     fn read(&mut self, window: isize) {
-        if !self.st.cfg.alerts.clear_read || util::idle_seconds() > 30 {
+        if !self.st.cfg.alerts.clear_read {
             return;
         }
-        let Some(id) = self.st.owner.get(&window) else { return };
-        let ids = self.st.read_in(id);
+        let Some(id) = self.st.owner.get(&window).cloned() else { return };
+        let here = util::idle_seconds() <= 30;
+        let ids = if self.converses(window) {
+            // What was open the last time as well has not only been passed by.
+            let now = (window, wins::title(window));
+            let stayed = std::mem::replace(&mut self.reading, now.clone()) == now;
+            let ids = if here && stayed { self.st.read_in(&id, Some(&now.1)) } else { vec![] };
+            // The next conversation is opened in the same window.
+            if window == self.st.active && self.st.read_in(&id, None).len() > ids.len() {
+                self.after(Tick::Read, 2000);
+            }
+            ids
+        } else if here {
+            self.st.read_in(&id, None)
+        } else {
+            vec![]
+        };
         if ids.is_empty() {
             return;
         }
@@ -3170,6 +3193,9 @@ impl App {
                 self.st.notes = v;
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
+                    if self.converses(self.st.active) {
+                        self.after(Tick::Read, 3000);
+                    }
                 }
                 // Even from an app that is muted. The banner may be a moment behind.
                 if self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) && !wins::let_banner() {

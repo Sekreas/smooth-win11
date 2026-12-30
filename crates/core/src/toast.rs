@@ -283,9 +283,48 @@ pub(crate) fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Whether an app says in the title of its window which conversation is open.
+pub fn names_conversations(id: &str) -> bool {
+    id.to_lowercase().ends_with(".slack")
+}
+/// Whether a notification is about the conversation a window has open, as "general (Channel) - Work - Slack" does. In doubt it
+/// is not: one that stays does less harm than one that nobody has read.
+pub fn about(window: &str, title: &str, body: &str) -> bool {
+    let plain = |s: &str| s.to_lowercase().trim_start_matches(|c: char| !c.is_alphanumeric()).trim_end().to_string();
+    // The name can have what ends it in itself, so the notification may say where that is.
+    let (window, title) = (plain(window), plain(title));
+    let ends = |rest: &str| rest.is_empty() || [" (", " - ", " | "].iter().any(|e| rest.starts_with(e));
+    if !title.is_empty() && window.strip_prefix(&title).is_some_and(ends) {
+        return true;
+    }
+    let end = [" (", " - ", " | "].iter().filter_map(|e| window.find(e)).min().unwrap_or(window.len());
+    let name = &window[..end];
+    let inside = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    let within = |text: &str, name: &str| text.match_indices(name).any(|(i, _)| !text[..i].ends_with(inside) && !text[i + name.len()..].starts_with(inside));
+    // Who writes comes before the text. That alone does not say where.
+    name.chars().count() > 1 && (within(&title, name) || within(&body.to_lowercase(), &format!("#{name}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_open_conversation_is_read() {
+        let open = "trading_only_for_traders (Channel) - Work - Slack";
+        for title in ["trading_only_for_traders", "#trading_only_for_traders", "New message in #trading_only_for_traders"] {
+            assert!(about(open, title, "Jan: hello"), "{title}");
+        }
+        assert!(about(&format!("! {open}"), "#Trading_only_for_traders", ""), "with a mark for what is unread");
+        assert!(about(open, "Work", "#trading_only_for_traders: hello"));
+        for (title, body) in [("trading", ""), ("trading_only_for_traders-2", ""), ("my-trading_only_for_traders", ""), ("TL Dashboard", "Jan: see trading_only_for_traders"), ("Work", ""), ("", "")] {
+            assert!(!about(open, title, body), "{title}");
+        }
+        assert!(about("Jan Novák (DM) - Work - Slack", "Jan Novák", "hello"));
+        assert!(!about("Jan Novák (DM) - Work - Slack", "TL Dashboard", "Jan Novák: hello"), "he wrote it somewhere else");
+        assert!(about("Q1 - plan (Channel) - Work - Slack", "Q1 - plan", ""));
+        assert!(!about("", "x", "") && !about("Slack", "general", ""));
+        assert!(names_conversations("com.squirrel.slack.slack") && !names_conversations("Some.App"));
+    }
     #[test]
     fn comments_are_not_visible_notification_text() {
         let xml = "<toast><visual><binding template=\"ToastGeneric\"><!-- <text>not visible</text> --><text>Real message</text><!-- </visual> --><text>Second line</text></binding></visual></toast>";

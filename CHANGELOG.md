@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.17
+
+### Změněné
+- Ve Slacku zmizí jen oznámení z konverzace, kterou máš otevřenou. Ostatní zůstanou, dokud neotevřeš i je.
+
 ## 0.7.16
 
 ### Nové
