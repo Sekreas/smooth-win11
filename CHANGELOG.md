@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.10
+
+### Opravené
+- Odznak Slacku vypadá stejně jako jeho vlastní, i když ho po startu kreslí Smooth.
+
 ## 0.7.9
 
 ### Změněné
