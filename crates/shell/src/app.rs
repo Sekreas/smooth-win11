@@ -628,6 +628,9 @@ impl App {
         if a.st.cfg.alerts.downloads {
             os::downloads::watch(a.link.post(Msg::Downloaded));
         }
+        if a.st.cfg.bar.downloads {
+            os::steam::start(a.link.post(Msg::Steam));
+        }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         let link = a.link.clone();
         // To the very end.
@@ -1812,6 +1815,10 @@ impl App {
                     c.bar.folders.push(p);
                 }
             }),
+            Msg::Steam(p) => {
+                st.steam = p;
+                self.dirty |= topic::APPS;
+            }
             Msg::Look(l) => {
                 st.looked = Some(l);
                 if self.panel() == Some(&What::Look) {
@@ -3721,6 +3728,13 @@ impl App {
         if was.pill.quiet != now.pill.quiet {
             media::quiet(&now.pill.quiet);
             let _ = self.to.media.send(media::Cmd::Sessions);
+        }
+        if was.bar.downloads != now.bar.downloads {
+            os::steam::stop();
+            self.st.steam = None;
+            if now.bar.downloads {
+                os::steam::start(self.link.post(Msg::Steam));
+            }
         }
         if was.alerts.downloads != now.alerts.downloads {
             os::downloads::stop();

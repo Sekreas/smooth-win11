@@ -76,6 +76,7 @@ pub enum Msg {
     Listed(String, Vec<os::downloads::Entry>),
     ChosenFolder(String),
     Look(os::look::Look),
+    Steam(Option<smooth_core::steam::Progress>),
     /// Can Windows read words in pictures?
     Reads(bool),
     /// The words in a picture, or what went wrong.

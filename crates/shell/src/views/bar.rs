@@ -9,11 +9,11 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
-use smooth_core::i18n::{comma, pair, plural, span, tr};
+use smooth_core::i18n::{comma, ours, pair, plural, span, tr};
 use smooth_core::stash::StashKind;
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
-use smooth_platform::media::Cmd;
+use smooth_platform::media::{Cmd, Repeat};
 use smooth_platform::stats::{Disk, Gpu};
 use smooth_platform::tray::Pace;
 
@@ -449,6 +449,13 @@ pub fn device_glyph(k: DeviceKind) -> char {
         DeviceKind::Mouse => g::MOUSE,
         DeviceKind::Gamepad => g::GAMEPAD,
         DeviceKind::Phone => g::PHONE,
+    }
+}
+fn pace_color(p: Pace, c: &Palette) -> Color {
+    match p {
+        Pace::Going => c.accent,
+        Pace::Paused => c.warn,
+        Pace::Failed => c.bad,
     }
 }
 /// The battery of a device is nobody's business until it runs out.
@@ -1144,11 +1151,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
                 // beneath the ones before.
-                let col = match p.pace {
-                    Pace::Going => c.accent,
-                    Pace::Paused => c.warn,
-                    Pace::Failed => c.bad,
-                };
+                let col = pace_color(p.pace, &c);
                 let mut line = |key: String, w, col| {
                     let from = if edge.upright() { icon.bottom() - w } else { icon.x };
                     ui.out.sprites.push(Sprite { key, r: mark(r, edge, from, w), draw: Drawn::Dot(col), badge: None, magnify: false })
@@ -1184,8 +1187,16 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     }
     use super::downloads::{name, FOLDER};
     for folder in st.cfg.bar.downloads.then_some(FOLDER).into_iter().chain(st.cfg.bar.folders.iter().map(String::as_str)) {
+        let far = st.downloading().filter(|_| folder == FOLDER);
         f.add(SLOT, |ui, r| {
             match st.icon(folder) {
+                _ if far.is_some() => {
+                    let Some(d) = &far else { return };
+                    let r = place(r, icon, edge);
+                    let col = pace_color(d.pace, &c);
+                    ui.p.ring(r.cx(), r.cy(), icon / 2.0 - 1.5, 2.5, d.percent as f32 / 100.0, col, c.track);
+                    ui.center(&d.percent.to_string(), r, if d.percent > 99 { 9.0 } else { 10.5 }, 700, c.text);
+                }
                 Some(b) => ui.out.sprites.push(Sprite { key: folder.into(), r: place(r, icon, edge), draw: Drawn::Icon(b, 1.0), badge: None, magnify: true }),
                 None => ui.p.icon(if folder == FOLDER { g::DOWNLOAD } else { g::FOLDER }, r, 18.0, c.dim),
             }
@@ -1193,7 +1204,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let s = ui.spot(cell(r, edge, LIT_W, LIT_H), &name, LIT, Act::Toggle(What::Folder(folder.into())));
             s.alt = if folder == FOLDER { Act::Url(FOLDER.into()) } else { Act::Open(What::Menu(Menu::Folder(folder.into()))) };
             s.pic = Some(folder.into());
-            s.tip = st.cfg.bar.labels.then_some(name);
+            let far = far.map(|d| [d.name, smooth_core::i18n::percent(d.percent)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "));
+            s.detail = far.clone().unwrap_or_default();
+            s.tip = st.cfg.bar.labels.then(|| far.map_or(name.clone(), |f| format!("{name} · {f}")));
         });
     }
     if st.cfg.bar.recycle_bin {
@@ -1253,6 +1266,8 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 
 /// How wide a key of the music is, and what is before the title.
 const KEY: f32 = 30.0;
+/// The same where there are many of them.
+const TIGHT: f32 = 27.0;
 const COVER: f32 = 48.0;
 
 fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
@@ -1389,27 +1404,48 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             };
             // The keys take the place of the wave, and what else they need from the title. If too little is left of that, all of it.
             let room = keys.width - COVER;
-            let left = room - 3.0 * KEY - 14.0;
+            let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+            let mut all = vec![(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev, None), (true, play.0, play.1, Cmd::Toggle, None), (t.can_next, g::NEXT, tr("Next"), Cmd::Next, None)];
+            // What not every player can do comes only where there is room for it.
+            if room >= (3 + t.shuffle.is_some() as u8 + t.repeat.is_some() as u8) as f32 * TIGHT + 8.0 {
+                if let Some(on) = t.shuffle {
+                    all.insert(0, (true, g::SHUFFLE, ours("Shuffle", "Náhodně"), Cmd::Shuffle, Some(on)));
+                }
+                if let Some(how) = t.repeat {
+                    let (glyph, label) = match how {
+                        Repeat::Off => (g::REPEAT, ours("Repeat", "Opakovat")),
+                        Repeat::All => (g::REPEAT, ours("Repeats all", "Opakuje se vše")),
+                        Repeat::One => (g::REPEAT_ONE, ours("Repeats this song", "Opakuje se skladba")),
+                    };
+                    all.push((true, glyph, label, Cmd::Repeat, Some(how != Repeat::Off)));
+                }
+            }
+            let n = all.len() as f32;
+            let left = room - n * KEY - 14.0;
             let step = if left >= 70.0 {
                 f.add(left, |ui, r| song(ui, st, t, r));
                 f.gap(6.0);
                 KEY
             } else {
-                let step = ((room - 8.0) / 3.0).clamp(KEY, KEY + 10.0);
-                f.gap(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
+                let step = ((room - 8.0) / n).clamp(TIGHT, KEY + 10.0);
+                f.gap(((room - 8.0 - n * step) / 2.0).max(0.0));
                 step
             };
-            let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-            let mut all = [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, play.0, play.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)];
             if st.rtl {
                 // A song runs from left to right in every language.
                 all.reverse();
             }
-            for (can, glyph, label, cmd) in all {
+            for (can, glyph, label, cmd, on) in all {
                 f.add(step, |ui, r| {
-                    let r = r.center(30.0, 30.0);
+                    let r = r.center(step.min(30.0), 30.0);
                     if can {
-                        ui.icon_button(r, glyph, label, Act::Media(cmd));
+                        if on == Some(true) {
+                            ui.p.fill(r.center(26.0, 26.0), 8.0, c.track);
+                        }
+                        let s = ui.icon_button(r, glyph, label, Act::Media(cmd));
+                        if let Some(on) = on {
+                            s.role = Role::Toggle(on);
+                        }
                     } else {
                         // It keeps its place, so that the others keep theirs.
                         ui.p.icon(glyph, r, 15.0, c.faint);
@@ -1798,6 +1834,27 @@ mod tests {
             }
             st.volume_until = None;
         }
+    }
+    #[test]
+    fn a_wide_pill_has_all_the_keys_a_player_knows() {
+        use super::*;
+        let easel = crate::ui::tests::Easel::new();
+        let mut st = State::new(Default::default(), plain());
+        st.track = Some(crate::state::tests::track("player", true));
+        let ctx = crate::ui::tests::screen(1080.0);
+        let keys = |st: &mut State, width: f32| {
+            st.keys = Some(Keys { monitor: ctx.monitor, width, hold: false });
+            let out = easel.draw(st, ctx, (width, PILL_H), |ui| draw(ui, Island::Pill));
+            let own: Vec<_> = out.spots.iter().filter_map(|s| if let Act::Media(c) = &s.act { Some((*c, s.r)) } else { None }).collect();
+            assert!(own.iter().all(|k| k.1.x >= COVER && k.1.right() <= width), "{width}");
+            own.into_iter().map(|k| k.0).collect::<Vec<_>>()
+        };
+        let three = [Cmd::Prev, Cmd::Toggle, Cmd::Next];
+        assert_eq!(keys(&mut st, 230.0), three);
+        let t = st.track.as_mut().unwrap();
+        (t.shuffle, t.repeat) = (Some(true), Some(Repeat::One));
+        assert_eq!(keys(&mut st, 230.0), [Cmd::Shuffle, Cmd::Prev, Cmd::Toggle, Cmd::Next, Cmd::Repeat]);
+        assert_eq!(keys(&mut st, 160.0), three, "no room for more");
     }
     #[test]
     fn the_island_of_the_desktops_stays_as_wide_whichever_is_shown() {

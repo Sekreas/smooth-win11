@@ -609,6 +609,14 @@ impl TrayDrag {
     }
 }
 
+/// How far a download is.
+pub struct Downloading {
+    /// Of what, if that is known.
+    pub name: String,
+    pub percent: u8,
+    pub pace: os::tray::Pace,
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -652,6 +660,8 @@ pub struct State {
     pub badges: HashMap<isize, Rc<Bitmap>>,
     /// How far programs are with something, by window.
     pub progress: HashMap<isize, os::tray::Progress>,
+    /// What Steam downloads.
+    pub steam: Option<smooth_core::steam::Progress>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
     pub tasks: Vec<Task>,
@@ -892,6 +902,7 @@ impl State {
             opened: vec![],
             badges: Default::default(),
             progress: Default::default(),
+            steam: None,
             numbers: Default::default(),
             agents: None,
             tasks: vec![],
@@ -1510,6 +1521,16 @@ impl State {
             _ => Some("99+".into()),
         }
     }
+    /// How far the downloads are, for their button: those of the browsers, as they tell the taskbar, and that of Steam. Of several
+    /// the one that will take longest.
+    pub fn downloading(&self) -> Option<Downloading> {
+        const BROWSERS: [&str; 8] = ["brave", "chrome", "msedge", "firefox", "vivaldi", "opera", "chromium", "zen"];
+        let browser = |w: &&os::wins::Win| BROWSERS.contains(&os::util::file_stem(&w.exe).to_lowercase().as_str());
+        let of = |w: &os::wins::Win| self.progress.get(&w.hwnd).map(|p| Downloading { name: String::new(), percent: p.percent, pace: p.pace });
+        let steam = self.steam.as_ref().map(|p| Downloading { name: p.name.clone(), percent: (p.part() * 100.0) as u8, pace: if p.paused { os::tray::Pace::Paused } else { os::tray::Pace::Going } });
+        // What waits says less than what is under way.
+        self.wins.iter().filter(browser).filter_map(of).chain(steam).min_by_key(|d| (d.pace != os::tray::Pace::Going, d.percent))
+    }
     /// How far an app is with something; of several windows the one that will take longest.
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
         t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
@@ -1794,6 +1815,8 @@ pub mod tests {
             can_next: true,
             can_prev: true,
             can_seek: true,
+            shuffle: None,
+            repeat: None,
             source: Some(0),
             sources: 1,
         }
@@ -1963,6 +1986,21 @@ pub mod tests {
         assert!(st.badge(&slack) == Some(Badge::Number("1".into(), Some(0xe01e5a))), "it looks like the one Slack paints");
         st.active = 7;
         assert!(st.badge(&task(&[7])).is_none(), "it is in front");
+    }
+    #[test]
+    fn the_downloads_of_browsers_and_steam_show_how_far_they_are() {
+        use os::tray::{Pace, Progress};
+        let mut st = with(vec![]);
+        let win = |hwnd, exe: &str| os::wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: exe.into(), pid: 1, minimized: false, monitor: 1 };
+        st.wins = vec![win(1, r"C:\B\brave.exe"), win(2, r"C:\Windows\explorer.exe")];
+        st.progress = [(2, Progress { percent: 5, pace: Pace::Going })].into();
+        assert!(st.downloading().is_none(), "copied files are no download");
+        st.progress.insert(1, Progress { percent: 60, pace: Pace::Going });
+        assert_eq!(st.downloading().map(|d| d.percent), Some(60));
+        st.steam = Some(smooth_core::steam::Progress { name: "Game".into(), done: 25, total: 100, ..Default::default() });
+        assert_eq!(st.downloading().map(|d| (d.name, d.percent)), Some(("Game".into(), 25)));
+        st.steam.as_mut().unwrap().paused = true;
+        assert_eq!(st.downloading().map(|d| d.percent), Some(60), "it waits");
     }
     #[test]
     fn an_app_shows_the_work_that_will_take_longest() {
