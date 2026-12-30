@@ -481,7 +481,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.shots",
             "alerts.downloads",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.look_key", "switcher.same_app"],
+        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.alt_space", "general.look_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -1184,6 +1184,9 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
+    l.toggle(ours("Alt+Space", "Alt+mezerník"), ours("Opens the search instead of the small menu of a window", "Otevře hledání místo malé nabídky okna"), cfg.general.alt_space, |c| {
+        c.general.alt_space ^= true
+    });
     l.toggle(ours("Space in Explorer", "Mezerník v Průzkumníku"), ours("Shows the chosen file without opening it", "Ukáže vybraný soubor, aniž by ho otevřel"), cfg.general.look_key, |c| {
         c.general.look_key ^= true
     });
