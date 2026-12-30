@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.9
+
+### Změněné
+- Vymazat vše je v panelu oznámení nahoře vedle Nerušit, stejně jako ve Windows.
+
+### Opravené
+- Odznaky na ikonách zůstanou i po aktualizaci nebo novém spuštění Smooth.
+
 ## 0.7.8
 
 ### Nové

@@ -790,8 +790,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
-/// Start collecting icons. Programs are asked to send theirs again.
-pub fn start(post: Post<Event>) {
+/// Start collecting icons. Programs are asked to send theirs again. `known` are badges from before, which many of them only
+/// tell when they change.
+pub fn start(post: Post<Event>, known: Badges) {
     if WINDOW.load(Relaxed) != 0 {
         return;
     }
@@ -799,7 +800,8 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], badges: Badges::new(), progress: HashMap::new(), post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
+        HOST.set(Some(Host { icons: vec![], badges: known, progress: HashMap::new(), post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
+        badges(|all| !all.is_empty());
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);

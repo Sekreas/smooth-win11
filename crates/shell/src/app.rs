@@ -174,6 +174,20 @@ const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
 const SEEN: &str = "seen.json";
+const BADGES: &str = "badges.json";
+/// When we ended, and the badges at that time: window, its process, width, height and picture.
+type KeptBadges = (i64, Vec<(isize, u32, u32, u32, Vec<u8>)>);
+
+/// Programs say what is on their badge only when that changes. After an update or a new start those we had are still true.
+fn kept_badges() -> tray::Badges {
+    let path = file(BADGES);
+    let (at, all): KeptBadges = store::load(&path);
+    let _ = std::fs::remove_file(path);
+    // Whoever was away for longer may have missed something.
+    let fresh = (0..=180).contains(&(util::now() - at));
+    let sound = |b: &(isize, u32, u32, u32, Vec<u8>)| b.4.len() == b.2 as usize * b.3 as usize * 4 && wins::exists(b.0) && wins::pid(util::hwnd(b.0)) == b.1;
+    all.into_iter().filter(|b| fresh && sound(b)).map(|(window, _, w, h, bgra)| (window, os::image::Pixels { w, h, bgra }.into())).collect()
+}
 
 /// Where the agents of a program come from.
 #[derive(Default)]
@@ -293,6 +307,8 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// The limits that were said to run out early, and when each of them starts over.
     early: HashMap<(String, String, i64), i64>,
+    /// The badges as they came from the programs.
+    marks: tray::Badges,
     /// The music stopped because somebody focuses.
     hushed: bool,
     /// The files with limits of one's own.
@@ -513,6 +529,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             early: HashMap::new(),
+            marks: kept_badges(),
             hushed: false,
             sources: vec![],
             agents: Default::default(),
@@ -2349,13 +2366,14 @@ impl App {
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
             taskbar::finish(Duration::from_millis(300));
-            tray::start(self.link.post(Msg::Tray));
+            tray::start(self.link.post(Msg::Tray), self.marks.clone());
         } else if on {
             tray::stop();
             self.tray_hover.end();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
             self.st.badges.clear();
+            self.marks.clear();
             self.st.progress.clear();
         }
         self.reserve();
@@ -3364,7 +3382,8 @@ impl App {
                 self.dirty |= topic::TRAY;
             }
             tray::Event::Badges(all) => {
-                self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                self.st.badges = all.iter().map(|(w, p)| (*w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                self.marks = all;
                 self.dirty |= topic::APPS;
             }
             tray::Event::Progress(all) => {
@@ -3866,6 +3885,10 @@ impl App {
     fn leave(&mut self) {
         self.end_peek();
         wins::let_banner();
+        // The next copy reads them as soon as it may start.
+        let badges = self.marks.iter().map(|(w, p)| (*w, wins::pid(util::hwnd(*w)), p.w, p.h, p.bgra.clone())).collect();
+        let _ = self.writer.save(file(BADGES), &(util::now(), badges) as &KeptBadges);
+        self.writer.finish();
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);
         self.screen_time();

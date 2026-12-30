@@ -582,7 +582,7 @@ pub fn notes(ui: &mut Ui, mut a: Rect) {
 /// The height without the list, and that of the list.
 fn notices_parts(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.note_rows().len();
-    let around = PAD * 2.0 + 32.0 + 10.0 + if n > 0 { 34.0 } else { 0.0 };
+    let around = PAD * 2.0 + 32.0 + 10.0;
     let list = if n > 0 { n as f32 * row_height(Tab::Notes) } else { 118.0 };
     (around, list.min(LIST_MOST).min(crate::layout::room(st, ctx) - around))
 }
@@ -596,6 +596,14 @@ pub fn notices(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(32.0);
     a.cut_top(10.0);
+    let n = st.note_rows().len();
+    // Where Windows has it.
+    if n > 0 {
+        let label = tr("Clear everything");
+        let w = ui.p.measure(label, 13.0, 600) + 24.0;
+        ui.button(head.cut_right(w).center(w, 28.0), None, label, Kind::Normal, Act::NotesClear);
+        head.cut_right(8.0);
+    }
     let b = head.cut_right(28.0).center(28.0, 28.0);
     if quiet {
         ui.lit(b, 9.0);
@@ -608,10 +616,7 @@ pub fn notices(ui: &mut Ui) {
     s.role = Role::Toggle(quiet);
     s.tip = Some(label.into());
     ui.text(tr("Notifications"), head, 14.0, 600, c.text);
-    let n = st.note_rows().len();
     if n > 0 {
-        ui.button(a.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
-        a.cut_bottom(6.0);
         ui.out.body = Some((a, n as f32 * row_height(Tab::Notes)));
     } else if st.notes_denied {
         ui.empty(rect(a.x, a.y, a.w, a.h - 36.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
@@ -793,6 +798,18 @@ mod tests {
         let (list, total) = out.body.unwrap();
         assert!(clear(&out).unwrap().y >= list.bottom());
         assert!(clear(&easel.draw(&st, ctx, (list.w, total), body)).is_none(), "one is enough");
+    }
+    #[test]
+    fn the_bell_clears_everything_from_the_top() {
+        let easel = Easel::new();
+        let (ctx, mut st) = (screen(1080.0), state());
+        let clear = |out: &Out| out.spots.iter().find(|s| matches!(s.act, Act::NotesClear)).map(|s| s.r);
+        st.notes.clear();
+        assert!(clear(&easel.draw(&st, ctx, notices_size(&st, ctx), notices)).is_none(), "nothing to clear");
+        st.notes = notes(5);
+        let out = easel.draw(&st, ctx, notices_size(&st, ctx), notices);
+        let (r, quiet) = (clear(&out).unwrap(), out.spots.iter().find(|s| matches!(s.role, Role::Toggle(_))).unwrap().r);
+        assert!(r.bottom() <= out.body.unwrap().0.y && quiet.right() < r.x);
     }
     #[test]
     fn older_ones_of_a_sender_wait_behind_the_newest() {
