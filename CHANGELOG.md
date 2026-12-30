@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.7
+
+### Změněné
+
+- Dokončené stahování se ukáže přímo nad ikonou stažených souborů, ne v rohu obrazovky.
+- Mikrofon na liště je světle modrý jako ve Windows 11 a v rychlém nastavení už se neukazuje.
+
+### Opravené
+
+- U právě staženého souboru je správná velikost. Smooth ji dřív někdy přečetl, než se soubor stáhl celý.
+
 ## 0.7.6
 
 ### Změněné
