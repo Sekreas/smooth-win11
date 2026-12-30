@@ -139,7 +139,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Folder(_))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }

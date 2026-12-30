@@ -175,6 +175,7 @@ const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
 const SEEN: &str = "seen.json";
 const BADGES: &str = "badges.json";
+const TINTS: &str = "badge-colours.json";
 /// When we ended, and the badges at that time: window, its process, width, height and picture.
 type KeptBadges = (i64, Vec<(isize, u32, u32, u32, Vec<u8>)>);
 
@@ -211,6 +212,7 @@ pub struct Unsaved {
     pub screen: bool,
     pub habits: bool,
     pub seen: bool,
+    pub tints: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -480,6 +482,7 @@ impl App {
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
         st.seen = store::load(&file(SEEN));
+        st.tints = store::load(&file(TINTS));
         // What came before there was such a list is old news.
         st.seen.entry(String::new()).or_insert_with(util::now);
         st.contrast = util::contrast();
@@ -3383,6 +3386,14 @@ impl App {
             }
             tray::Event::Badges(all) => {
                 self.st.badges = all.iter().map(|(w, p)| (*w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                let new = all.iter().filter(|(w, p)| self.marks.get(*w) != Some(*p));
+                let known = new.filter_map(|(w, p)| Some((self.st.owner.get(w)?.clone(), smooth_core::badge::colour(&p.bgra)?))).collect::<Vec<_>>();
+                for (id, tint) in known {
+                    if self.st.tints.insert(id, tint) != Some(tint) {
+                        self.unsaved.tints = true;
+                        self.after(Tick::Save, 1000);
+                    }
+                }
                 self.marks = all;
                 self.dirty |= topic::APPS;
             }
@@ -3852,6 +3863,9 @@ impl App {
         if u.seen {
             ok &= to.save(file(SEEN), &st.seen).is_ok();
         }
+        if u.tints {
+            ok &= to.save(file(TINTS), &st.tints).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -3869,6 +3883,7 @@ impl App {
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
             Some(SEEN) => u.seen = true,
+            Some(TINTS) => u.tints = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);

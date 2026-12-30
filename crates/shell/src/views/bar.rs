@@ -1125,7 +1125,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let badge = st.badge(t);
             s.detail = match (far, &badge) {
                 (Some(p), _) => p,
-                (_, Some(Badge::Number(n) | Badge::Slack(n))) => n.clone(),
+                (_, Some(Badge::Number(n, _))) => n.clone(),
                 _ if alert => tr("Wants your attention").into(),
                 _ => String::new(),
             };

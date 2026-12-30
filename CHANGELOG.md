@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.12
+
+### Opravené
+- Stažené soubory a další složky se otevírají přímo nad svou ikonou.
+
+## 0.7.11
+
+### Změněné
+- Smooth si pamatuje barvu odznaku každé aplikace. Když ho po startu kreslí sám, použije ji, ne jen u Slacku.
+
 ## 0.7.10
 
 ### Opravené
