@@ -746,6 +746,8 @@ pub struct State {
     pub habits: Habits,
     /// When each app was last in front, in seconds since 1970. Under no name: since when that is noted.
     pub seen: HashMap<String, i64>,
+    /// The colour of the badge each app painted last.
+    pub tints: HashMap<String, u32>,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
@@ -956,6 +958,7 @@ impl State {
             screen: Default::default(),
             habits: Default::default(),
             seen: Default::default(),
+            tints: Default::default(),
             accounts: vec![],
             found: Default::default(),
             github: vec![],
@@ -1488,8 +1491,9 @@ impl State {
         let number = |id: &str| self.numbers.get(&id.to_lowercase()).cloned();
         let of_window = || self.wins.iter().filter(|w| t.windows.contains(&w.hwnd)).find_map(|w| number(&w.aumid));
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
-        let paint = if t.id.to_lowercase().ends_with(".slack") { Badge::Slack } else { Badge::Number };
-        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(paint))
+        // Slack is known without having said anything yet.
+        let own = self.tints.get(&t.id).copied().or_else(|| t.id.to_lowercase().ends_with(".slack").then_some(0xe01e5a));
+        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(|n| Badge::Number(n, own)))
     }
     /// How many notifications of an open app came since it was last in front. A program tells its badge only when that changes,
     /// so of one from before we started nobody else knows.
@@ -1925,7 +1929,7 @@ pub mod tests {
         assert!(st.badge(&task("a", &[10])).is_none() && st.badge(&task("a", &[])).is_none());
         // An app from the Store has a number instead, also without a window.
         st.numbers.insert("shop.chat_x!app".into(), "3".into());
-        assert!(st.badge(&task("Shop.Chat_x!App", &[])) == Some(Badge::Number("3".into())));
+        assert!(st.badge(&task("Shop.Chat_x!App", &[])) == Some(Badge::Number("3".into(), None)));
         st.cfg.bar.badges = false;
         assert!(st.badge(&task("Shop.Chat_x!App", &[])).is_none() && st.badge(&task("a", &[11])).is_none(), "switched off");
     }
@@ -1950,11 +1954,13 @@ pub mod tests {
         let task = |windows: &[isize]| Task { id: "chat".into(), windows: windows.to_vec(), pinned: true };
         assert!(st.badge(&task(&[7])).is_none(), "nobody knows since when");
         st.seen = [(String::new(), 0), ("chat".into(), 100)].into();
-        assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into())));
+        assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into(), None)));
+        st.tints = [("chat".into(), 0x3366cc)].into();
+        assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into(), Some(0x3366cc))), "in the colour of its own");
         assert!(st.badge(&task(&[])).is_none(), "it is not open");
         let slack = Task { id: "com.squirrel.slack.slack".into(), windows: vec![7], pinned: true };
         st.numbers = [(slack.id.clone(), "1".into())].into();
-        assert!(st.badge(&slack) == Some(Badge::Slack("1".into())), "it looks like the one Slack paints");
+        assert!(st.badge(&slack) == Some(Badge::Number("1".into(), Some(0xe01e5a))), "it looks like the one Slack paints");
         st.active = 7;
         assert!(st.badge(&task(&[7])).is_none(), "it is in front");
     }
