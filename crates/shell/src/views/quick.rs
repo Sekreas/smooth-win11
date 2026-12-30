@@ -554,6 +554,22 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.text(&text, foot.cut_left(w), 12.5, 400, c.dim);
         foot.cut_left(14.0);
     }
+    for (d, v) in smooth_core::bluetooth::rings(&st.net.devices) {
+        let text = smooth_core::i18n::percent(v);
+        let w = ui.p.measure(&text, 12.5, 400) + 2.0;
+        if foot.w < 24.0 + 7.0 + w {
+            break;
+        }
+        let whole = foot.cut_left(24.0 + 7.0 + w);
+        let r = rect(whole.x, whole.y, 24.0, whole.h);
+        let col = super::bar::device_color(v, &c);
+        ui.p.ring(r.cx(), r.cy(), 11.0, 2.0, v as f32 / 100.0, col, c.track);
+        ui.p.icon(device_glyph(d.kind), r, 11.0, c.text);
+        ui.text(&text, rect(r.right() + 7.0, whole.y, w, whole.h), 12.5, 400, c.dim);
+        let s = ui.spot(whole.inset(-4.0, 2.0), &pair(&d.name, &text), 10.0, Act::Open(What::Quick(Quick::Bluetooth)));
+        s.tip = Some(format!("{} · {text}", d.name));
+        foot.cut_left(14.0);
+    }
 }
 
 /// A click opens it, the button lets go of it.

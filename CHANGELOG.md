@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.13
+
+### Nové
+- Během stahování se ikona Stažené soubory změní na kroužek s procenty: pro Brave, Chrome, Edge, Firefox a další prohlížeče i pro Steam. Po dokončení se vrátí.
+- Baterie myši, sluchátek a dalších zařízení jsou vlevo dole v rychlém nastavení.
+- Tlačítka hudby v pilulce mají i Náhodně a Opakovat, pokud je přehrávač umí a pilulka je dost široká.
+
 ## 0.7.12
 
 ### Opravené
