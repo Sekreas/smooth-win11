@@ -76,6 +76,12 @@ pub fn known(maker: &str) -> Option<&'static str> {
     let maker = maker.to_lowercase();
     MARKS.iter().find(|m| m.0.split('|').any(|w| maker.contains(w))).map(|m| m.1)
 }
+/// The colour a service is known by. Those that are black and white have none.
+pub fn colour(maker: &str) -> Option<Color> {
+    const COLOURS: [(&str, u32); 5] = [("claude", 0xd97757), ("anthropic", 0xd97757), ("gemini", 0x4e8df5), ("mistral", 0xfa520f), ("deepseek", 0x4d6bfe)];
+    let maker = maker.to_lowercase();
+    COLOURS.iter().find(|c| maker.contains(c.0)).map(|c| smooth_core::color::rgb(c.1))
+}
 fn outlines(mark: &str, size: f32) -> Vec<Vec<(f32, f32)>> {
     let k = size / 240.0;
     let points = |o: &str| {
@@ -109,5 +115,6 @@ mod tests {
     fn services_are_known_by_their_names() {
         assert!(["Claude", "OpenAI API", "GitHub Copilot", "Mistral Vibe", "DeepSeek"].iter().all(|m| known(m).is_some()));
         assert!(known("Budget").is_none() && known("").is_none());
+        assert!(colour("Claude Code").is_some() && colour("OpenAI API").is_none() && colour("").is_none());
     }
 }

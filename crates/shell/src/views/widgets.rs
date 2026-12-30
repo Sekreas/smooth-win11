@@ -217,7 +217,7 @@ fn more_apps(ui: &mut Ui) {
             }
             ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
             if !t.windows.is_empty() {
-                let col = if st.alert(t) { c.warn } else { c.accent };
+                let col = if st.alert(t) { c.call } else { c.accent };
                 ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
             }
         }
@@ -479,7 +479,7 @@ fn service(ui: &mut Ui, r: Rect, maker: &str) -> (Rect, Rect) {
     let icon = h.cut_left(22.0);
     match app {
         Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None if super::marks::known(maker).is_some() => super::marks::draw(ui.p, maker, icon.center(18.0, 18.0), ui.c.text),
+        None if super::marks::known(maker).is_some() => super::marks::draw(ui.p, maker, icon.center(18.0, 18.0), super::marks::colour(maker).unwrap_or(ui.c.text)),
         None => letter(ui.p, &ui.c, maker, icon),
     }
     h.cut_left(9.0);
@@ -489,12 +489,13 @@ fn old(p: &Plan, now: i64) -> Option<String> {
     (now - p.seen > 1800).then(|| tr("Last seen {} ago").replace("{}", &span(now - p.seen)))
 }
 /// How full a limit is, and where an even pace would be by now.
-fn limit_bar(ui: &Ui, bar: Rect, w: &Window) {
+fn limit_bar(ui: &Ui, bar: Rect, w: &Window, maker: &str) {
     let (c, v, ai) = (&ui.c, w.used / 100.0, &ui.st.cfg.ai);
     let (shown, round) = (ai.shown(v), bar.h / 2.0);
     ui.p.fill(bar, round, load_track(c, v));
+    let own = super::marks::colour(maker).filter(|_| v <= 0.8).unwrap_or(load_color(c, v));
     if shown > 0.0 {
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(bar.h), bar.h), round, load_color(c, v));
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * shown.min(1.0)).max(bar.h), bar.h), round, own);
     }
     if let Some(g) = w.gone(utc(ui.st)) {
         let x = bar.x + bar.w * ai.shown(g);
@@ -529,7 +530,7 @@ fn group(ui: &mut Ui, r: Rect, group: &[&Plan]) {
                 // Of a limit on spending the sum says more than the time.
                 let more = w.money(st.cfg.ai.shown(v)).map(|m| m.text()).or_else(|| (w.resets_at > now).then(|| span(w.resets_at - now)));
                 ui.text(&more.unwrap_or_default(), t, 12.0, 400, c.faint);
-                limit_bar(ui, rect(r.x, r.y + 22.0, r.w, 5.0), &w);
+                limit_bar(ui, rect(r.x, r.y + 22.0, r.w, 5.0), &w, &p.maker);
             }
         }
         q.cut_top(NEXT);
@@ -583,7 +584,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         if let Some(m) = w.money(shown) {
             ui.text(&words(&st.cfg.ai).replace("{}", &m.text()), t, 12.0, 400, c.faint);
         }
-        limit_bar(ui, rect(l.x, l.y + 5.0, l.w, 7.0), &w);
+        limit_bar(ui, rect(l.x, l.y + 5.0, l.w, 7.0), &w, &p.maker);
     }
     if let Some(b) = &p.balance {
         let mut l = q.cut_top(LINE);

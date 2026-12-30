@@ -258,8 +258,32 @@ pub fn above_keyboard(screen: (i32, i32, i32, i32), keyboard: (i32, i32, i32, i3
     }
 }
 
+/// Where a window has to go to leave a strip at the edge of the screen alone, if it is on it. Both as `left, top, right, bottom`.
+pub fn clear_of((l, t, r, b): (i32, i32, i32, i32), strip: (i32, i32, i32, i32), edge: crate::config::Edge) -> Option<(i32, i32)> {
+    use crate::config::Edge;
+    if l >= strip.2 || r <= strip.0 || t >= strip.3 || b <= strip.1 {
+        return None;
+    }
+    Some(match edge {
+        Edge::Bottom => (l, strip.1 - (b - t)),
+        Edge::Top => (l, strip.3),
+        Edge::Left => (strip.2, t),
+        Edge::Right => (strip.0 - (r - l), t),
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_on_the_strip_goes_beside_it() {
+        use crate::config::Edge;
+        let bottom = (0, 1020, 1920, 1080);
+        assert_eq!(super::clear_of((1600, 980, 1920, 1080), bottom, Edge::Bottom), Some((1600, 920)));
+        assert_eq!(super::clear_of((1600, 920, 1920, 1020), bottom, Edge::Bottom), None, "and stays there");
+        assert_eq!(super::clear_of((2000, 980, 2300, 1080), bottom, Edge::Bottom), None, "another screen");
+        assert_eq!(super::clear_of((1800, 900, 1920, 1000), (1870, 0, 1920, 1080), Edge::Right), Some((1750, 900)));
+        assert_eq!(super::clear_of((10, 0, 100, 50), (0, 0, 1920, 60), Edge::Top), Some((10, 60)));
+    }
     use super::*;
     #[test]
     fn a_place_is_the_same_seen_from_every_edge() {

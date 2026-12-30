@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.5
+
+### Změněné
+
+- Oznámení Steamu se posunou nad lištu, takže se za ni neschovají.
+- Snímky obrazovky se ukážou v pilulce, i když máš ostatní oznámení na kartě v rohu. Po najetí se zvětší a jde do nich kreslit, zkopírovat z nich text nebo je přetáhnout jinam.
+- Aplikace, která chce pozornost, je podbarvená oranžově místo žlutě.
+- Limity AI mají barvu své služby: Claude oranžovou, Gemini a DeepSeek modrou, Mistral sytě oranžovou. ChatGPT, Copilot a Cursor zůstávají bílé.
+
 ## 0.7.4
 
 ### Nové
