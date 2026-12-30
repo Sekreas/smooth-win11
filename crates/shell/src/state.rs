@@ -1488,7 +1488,8 @@ impl State {
         let number = |id: &str| self.numbers.get(&id.to_lowercase()).cloned();
         let of_window = || self.wins.iter().filter(|w| t.windows.contains(&w.hwnd)).find_map(|w| number(&w.aumid));
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
-        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(Badge::Number))
+        let paint = if t.id.to_lowercase().ends_with(".slack") { Badge::Slack } else { Badge::Number };
+        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(paint))
     }
     /// How many notifications of an open app came since it was last in front. A program tells its badge only when that changes,
     /// so of one from before we started nobody else knows.
@@ -1951,6 +1952,9 @@ pub mod tests {
         st.seen = [(String::new(), 0), ("chat".into(), 100)].into();
         assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into())));
         assert!(st.badge(&task(&[])).is_none(), "it is not open");
+        let slack = Task { id: "com.squirrel.slack.slack".into(), windows: vec![7], pinned: true };
+        st.numbers = [(slack.id.clone(), "1".into())].into();
+        assert!(st.badge(&slack) == Some(Badge::Slack("1".into())), "it looks like the one Slack paints");
         st.active = 7;
         assert!(st.badge(&task(&[7])).is_none(), "it is in front");
     }

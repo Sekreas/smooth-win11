@@ -162,12 +162,14 @@ pub enum Badge {
     Picture(Rc<Bitmap>),
     /// To be painted by us; empty for a plain dot.
     Number(String),
+    /// The same, but as Slack paints its own.
+    Slack(String),
 }
 impl PartialEq for Badge {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
             (Badge::Picture(a), Badge::Picture(b)) => Rc::ptr_eq(a, b),
-            (Badge::Number(a), Badge::Number(b)) => a == b,
+            (Badge::Number(a), Badge::Number(b)) | (Badge::Slack(a), Badge::Slack(b)) => a == b,
             _ => false,
         }
     }
@@ -179,7 +181,7 @@ impl Badge {
         let n = (icon.w * 0.62).round();
         let (w, h) = match self {
             Badge::Number(t) if t.is_empty() => (n * 0.65, n * 0.65),
-            Badge::Number(t) => (n * [1.0, 1.0, 1.25, 1.6][t.len().min(3)], n),
+            Badge::Number(t) | Badge::Slack(t) => (n * [1.0, 1.0, 1.25, 1.6][t.len().min(3)], n),
             Badge::Picture(_) => (n, n),
         };
         rect((icon.right() + icon.w * 0.2 - w).round(), (icon.y - icon.w * 0.16).round(), w.round(), h.round())
@@ -187,6 +189,13 @@ impl Badge {
     pub fn draw(&self, p: &Painter, r: Rect) {
         match self {
             Badge::Picture(b) => p.image_fit(b, r, 1.0),
+            Badge::Slack(t) => {
+                // A thin dark line sets it apart from the icon.
+                p.fill(r, r.h / 2.0, SLACK_EDGE);
+                let r = r.inset(r.h / 16.0, r.h / 16.0);
+                p.fill(r, r.h / 2.0, SLACK);
+                p.text(t, r, Ui::style(r.h * 0.68, 500, Color::WHITE, Align::Center));
+            }
             Badge::Number(t) => {
                 p.fill(r, r.h / 2.0, BADGE);
                 p.text(t, r, Ui::style(r.h * 0.68, 700, Color::WHITE, Align::Center));
@@ -196,6 +205,8 @@ impl Badge {
 }
 /// The red that programs use for theirs, dark enough for white letters.
 const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
+const SLACK: Color = smooth_core::color::rgb(0xe01e5a);
+const SLACK_EDGE: Color = smooth_core::color::rgb(0x47061a);
 
 #[derive(Clone)]
 pub enum Drawn {
