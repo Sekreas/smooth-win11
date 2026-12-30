@@ -144,6 +144,8 @@ pub struct Watch {
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
+    /// What was found that has a receiver of its own.
+    Wireless(Vec<Bluetooth>),
     Refresh,
     /// Look around for Wi-Fi networks.
     Scan,
@@ -543,6 +545,8 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         }
         watch_airplane(own.clone());
         let mut hush = Hush::default();
+        // Paired ones, and those with a receiver of their own.
+        let (mut near, mut air) = (vec![], vec![]);
         let mut flight = false;
         let mut watch = Watch::default();
         let mut watchers: Vec<DeviceWatcher> = vec![];
@@ -555,6 +559,14 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
             let mut devices = matches!(cmd, Cmd::Devices);
+            let mut news = devices;
+            if devices {
+                // They take their time to answer.
+                let own = own.clone();
+                crate::util::thread("wireless", move || {
+                    let _ = own.send(Cmd::Wireless(crate::wireless::devices()));
+                });
+            }
             net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_) | Cmd::Hotspot(_)) as u32;
             match cmd {
                 Cmd::Scanned(until) => {
@@ -563,6 +575,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                         done.wlan.read(&mut net, &mut seen);
                     }
                 }
+                Cmd::Wireless(v) => (air, news) = (v, true),
                 Cmd::WifiPower(on) => power(on, |r| is(r, RadioKind::WiFi)),
                 Cmd::BluetoothPower(on) => {
                     power(on, |r| is(r, RadioKind::Bluetooth));
@@ -700,9 +713,14 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
             }
             net.scanning = pending.is_some();
             if net.bluetooth != Some(true) {
-                net.listed(vec![]);
+                (near, news) = (vec![], true);
             } else if devices {
-                net.listed(paired());
+                (near, news) = (paired(), true);
+            }
+            if news {
+                let mut all = [&near[..], &air].concat();
+                all.sort_by_key(|d| !d.connected);
+                net.listed(all);
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());

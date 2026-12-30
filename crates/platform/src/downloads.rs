@@ -1,6 +1,6 @@
 //! Tells when a download is complete, from what happens to the names in the folder for them.
 use crate::Post;
-use smooth_core::downloads::complete;
+use smooth_core::downloads::{complete, unfinished};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows::core::*;
@@ -12,6 +12,35 @@ use windows::Win32::UI::Shell::FOLDERID_Downloads;
 pub struct Download {
     pub path: String,
     pub bytes: u64,
+}
+
+/// Something in the folder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub name: String,
+    pub path: String,
+    pub bytes: u64,
+    pub folder: bool,
+    /// Since when it is there, in seconds since 1970.
+    pub when: i64,
+}
+/// What came last, the newest first.
+pub fn latest(max: usize) -> Vec<Entry> {
+    use std::os::windows::fs::MetadataExt;
+    let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads) else { return vec![] };
+    let one = |f: std::fs::DirEntry| {
+        let (m, name) = (f.metadata().ok()?, f.file_name().to_string_lossy().into_owned());
+        if m.file_attributes() & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0 || unfinished(&name) {
+            return None;
+        }
+        // Some programs give a file the time it has on the server.
+        let when = m.created().ok().max(m.modified().ok())?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+        Some(Entry { name, path: f.path().to_string_lossy().into_owned(), bytes: m.len(), folder: m.is_dir(), when })
+    };
+    let mut v: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(one).collect();
+    v.sort_by_key(|e| std::cmp::Reverse(e.when));
+    v.truncate(max);
+    v
 }
 
 /// Names that changed: what happened, and to which.

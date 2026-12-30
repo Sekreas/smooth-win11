@@ -73,6 +73,7 @@ pub enum Msg {
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
     Downloaded(os::downloads::Download),
+    Downloads(Vec<os::downloads::Entry>),
     /// Can Windows read words in pictures?
     Reads(bool),
     /// The words in a picture, or what went wrong.
@@ -405,6 +406,10 @@ pub fn start_pins(link: &Link) {
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+}
+pub fn downloads(link: &Link) {
+    let link = link.clone();
+    thread("latest downloads", move || link.send(Msg::Downloads(os::downloads::latest(20))));
 }
 pub fn documents(link: &Link, id: String) {
     let (link, turn) = (link.clone(), DOCUMENTS.next());

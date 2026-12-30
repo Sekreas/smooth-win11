@@ -418,6 +418,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.hop",
             "bar.round_icons",
             "bar.recycle_bin",
+            "bar.downloads",
             "bar.middle_click_closes",
             "bar.several",
             "bar.wheel",
@@ -856,7 +857,7 @@ fn islands(l: &mut List) {
             );
         }
     }
-    if st.net.bluetooth.is_some() {
+    if st.net.bluetooth.is_some() || !st.net.devices.is_empty() || cfg.status.devices {
         l.toggle(tr("Batteries of devices"), tr("A small ring for each one that is connected over Bluetooth"), cfg.status.devices, |c| c.status.devices ^= true);
     }
     if !super::bar::opens_quick(st) {
@@ -925,6 +926,7 @@ fn apps(l: &mut List) {
     l.pick(tr("Scrolling over an app"), "", picks!(cfg.bar.wheel, bar.wheel; tr("Off") => Wheel::Nothing, tr("Its windows") => Wheel::Windows, tr("Volume") => Wheel::Volume));
     let n = cfg.bar.recent;
     l.amount(tr("Recently used apps"), &n.to_string(), n as f32 / Bar::RECENT_MAX as f32, Slide::Recent);
+    l.toggle(tr("Downloads"), "", cfg.bar.downloads, |c| c.bar.downloads ^= true);
     l.toggle(tr("Recycle Bin"), tr("Behind the apps, to drop files on"), cfg.bar.recycle_bin, |c| c.bar.recycle_bin ^= true);
     l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
     l.toggle(tr("What apps offer in their menu"), tr("Recent folders and the like, on a right click"), cfg.bar.jumps, |c| c.bar.jumps ^= true);

@@ -38,6 +38,8 @@ pub enum What {
     Calendar,
     /// The notifications, for the bell.
     Notices,
+    /// The latest downloads, for their button behind the apps.
+    Downloads,
     Start,
     StartFolder(u32),
     Code,
@@ -748,6 +750,7 @@ pub struct State {
     pub desks: os::desks::Desks,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
+    pub downloads: Vec<smooth_platform::downloads::Entry>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -952,6 +955,7 @@ impl State {
             desks: Default::default(),
             wallpapers: vec![],
             recent: vec![],
+            downloads: vec![],
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),

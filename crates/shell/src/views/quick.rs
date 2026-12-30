@@ -383,12 +383,12 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
             let device = n.devices.iter().filter(|d| d.connected).min_by_key(|d| d.battery.unwrap_or(u8::MAX));
             let device = device.map(|d| d.battery.map_or(d.name.clone(), |v| format!("{} · {}", smooth_core::i18n::percent(v), d.name)));
             let sub = match &device {
+                Some(d) => d,
                 _ if n.bluetooth.is_none() => tr("Not available"),
                 _ if !on => tr("Off"),
-                Some(d) => d,
                 None => tr("On"),
             };
-            wide(ui, r, t, g::BLUETOOTH, "Bluetooth", sub, on, Act::Bluetooth(!on), n.bluetooth.map(|_| open(Quick::Bluetooth)));
+            wide(ui, r, t, g::BLUETOOTH, "Bluetooth", sub, on, Act::Bluetooth(!on), (n.bluetooth.is_some() || !n.devices.is_empty()).then(|| open(Quick::Bluetooth)));
         }
         Tile::Sound => {
             let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
@@ -674,7 +674,8 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let foot = a.cut_bottom(36.0);
     ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url(DEVICES.into()));
     a.cut_bottom(10.0);
-    if !on {
+    // Some have a receiver of their own and do without it.
+    if !on && st.net.devices.is_empty() {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
     } else if st.net.devices.is_empty() {
         ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");
