@@ -74,6 +74,8 @@ pub enum Tick {
     Rooms,
     /// The pointer has rested on the preview of a window.
     Peek,
+    /// The app in front has been there long enough to be read.
+    Read,
     Tip,
     /// The pointer has rested on the music in the pill.
     Keys,
@@ -1099,6 +1101,7 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            Tick::Read => self.read(self.st.active),
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
@@ -1577,6 +1580,11 @@ impl App {
         if self.st.active != h {
             self.screen_time();
             let before = std::mem::replace(&mut self.st.active, h);
+            // What came while it was in front has been seen as well, unless it was only passed by.
+            if !self.waiting(Tick::Read) {
+                self.read(before);
+            }
+            self.later(Tick::Read, 3000);
             for w in [before, h] {
                 if let Some(id) = self.st.owner.get(&w) {
                     self.st.seen.insert(id.clone(), util::now());
@@ -3134,6 +3142,22 @@ impl App {
 
     // Things that happen to the user.
 
+    /// The notifications of the app this window belongs to have been read there. Nobody has while nobody is at the computer.
+    fn read(&mut self, window: isize) {
+        if !self.st.cfg.alerts.clear_read || util::idle_seconds() > 30 {
+            return;
+        }
+        let Some(id) = self.st.owner.get(&window) else { return };
+        let ids = self.st.read_in(id);
+        if ids.is_empty() {
+            return;
+        }
+        for id in &ids {
+            self.to.notes(notify::Cmd::Remove(*id));
+        }
+        self.st.notes.retain(|n| !ids.contains(&n.id));
+        self.dirty |= topic::NOTES | topic::APPS;
+    }
     fn notes(&mut self, e: notify::Event) {
         if self.to.notes.is_none() {
             // Read before they were switched off.
