@@ -1184,7 +1184,7 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
-    l.toggle(ours("Alt+Space", "Alt+mezerník"), ours("Opens the search instead of the small menu of a window", "Otevře hledání místo malé nabídky okna"), cfg.general.alt_space, |c| {
+    l.toggle(ours("Alt+Space", "Alt+mezerník"), ours("Opens a search field in the middle of the screen", "Otevře vyhledávací pole uprostřed obrazovky"), cfg.general.alt_space, |c| {
         c.general.alt_space ^= true
     });
     l.toggle(ours("Space in Explorer", "Mezerník v Průzkumníku"), ours("Shows the chosen file without opening it", "Ukáže vybraný soubor, aniž by ho otevřel"), cfg.general.look_key, |c| {

@@ -1522,6 +1522,7 @@ impl App {
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
+            VK_TAB | VK_RIGHT if !menu && !ctrl && !shift && self.focus.is_none() && self.complete() => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k) => return,
             // The letters stand in rows, other menus are read down.
@@ -1601,6 +1602,17 @@ impl App {
         // The pins come first in the list, so the focus goes with it.
         let at = self.st.start_pins().tiles(folder).and_then(|t| t.iter().position(|t| *t == tile));
         self.focus = at.map(|i| (w, slot, Place::Body(i)));
+        true
+    }
+    /// Take over the rest of the name that stands behind what was typed.
+    fn complete(&mut self) -> bool {
+        if self.panel() != Some(&What::Start) || crate::views::start::ahead(&self.st).is_none() {
+            return false;
+        }
+        let Some(whole) = self.st.results.get(self.st.selected).map(|h| h.title.clone()) else { return false };
+        self.st.drafts.insert(Field::Search, TextBox::new(&whole));
+        self.dirty |= topic::EDIT;
+        self.edited(Field::Search);
         true
     }
     /// From the search field to the buttons of the selected result, and back. `false`: the arrow belongs to the text.
@@ -1860,6 +1872,18 @@ impl App {
                 }
             }
             Key::Search => toggle(self, What::Start, false),
+            Key::Find => {
+                let open = self.st.spotlight && self.panel() == Some(&What::Start);
+                // The keyboard goes back to the same window as before.
+                let before = self.before;
+                self.close(open);
+                if !open {
+                    self.before = before;
+                    self.st.spotlight = true;
+                    let here = self.here();
+                    self.open(What::Start, Some(here), None);
+                }
+            }
             Key::Clips => toggle(self, What::Clips, false),
             Key::Look => {
                 if self.panel() == Some(&What::Look) {

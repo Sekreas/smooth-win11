@@ -22,6 +22,8 @@ pub enum Key {
     Notifications,
     Tray,
     Search,
+    /// Alt+Space: the search alone, in the middle of the screen.
+    Find,
     /// Win+V: what was copied.
     Clips,
     /// Space in Explorer. It gets the key as well.
@@ -58,7 +60,7 @@ pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
-/// Alt+Space opens the search.
+/// Alt+Space opens the search in the middle.
 pub static ALT_SPACE: AtomicBool = AtomicBool::new(false);
 pub static LOOK: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
@@ -345,7 +347,7 @@ impl Machine {
         // Windows would open the small menu of the window. Not with AltGr either.
         if on.alt_space && v == VK_SPACE && self.alt && !self.win && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
             self.alt_kept |= down;
-            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Search) };
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Find) };
         }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
@@ -667,7 +669,7 @@ mod tests {
         const SPACE: u16 = VK_SPACE.0;
         let press = [(ALT, true), (SPACE, true), (SPACE, true), (SPACE, false), (ALT, false)];
         let v = run(&mut Machine::default(), &ALL, &press);
-        assert_eq!(v.iter().map(|v| v.key).collect::<Vec<_>>(), [None, Some(Key::Search), None, None, None], "once, however long it is held");
+        assert_eq!(v.iter().map(|v| v.key).collect::<Vec<_>>(), [None, Some(Key::Find), None, None, None], "once, however long it is held");
         assert!(v[1].swallow && v[2].swallow && v[3].swallow && !v[4].swallow);
         assert!(v[4].mask, "or the menu of the window in front would open");
         // Without it, and with a third key, it belongs to the others.
