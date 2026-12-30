@@ -1139,7 +1139,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 return;
             }
             if alert {
-                ui.p.fill(cell(r, edge, LIT_W, LIT_H), LIT, c.call.alpha(0.26));
+                ui.p.fill(cell(r, edge, LIT_W, LIT_H), LIT, c.call_back);
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -1158,8 +1158,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             } else if !t.windows.is_empty() && (alert || st.cfg.bar.marks != Marks::None) {
                 let lines = st.cfg.bar.marks == Marks::Lines;
                 let w = match t.windows.len() {
-                    _ if lines => icon.w * if on || alert { 1.0 } else { 0.6 },
-                    _ if on || alert => 16.0,
+                    _ if alert => LIT_W * 0.8,
+                    _ if lines => icon.w * if on { 1.0 } else { 0.6 },
+                    _ if on => 16.0,
                     1 => 4.0,
                     _ => 9.0,
                 };

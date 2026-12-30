@@ -169,8 +169,9 @@ pub struct Palette {
     pub edge: Option<Color>,
     pub good: Color,
     pub warn: Color,
-    /// An app that wants to be looked at.
+    /// An app that wants to be looked at, as Windows has it: its line, and what is behind its icon.
     pub call: Color,
+    pub call_back: Color,
     pub bad: Color,
 }
 
@@ -205,7 +206,8 @@ impl Palette {
                 edge: None,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
-                call: rgb(0xff8a3d),
+                call: rgb(0xf49ba8),
+                call_back: rgb(0xe46c7c).alpha(0.5),
                 bad: rgb(0xf87171),
             }
         } else {
@@ -237,7 +239,8 @@ impl Palette {
                 edge: None,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
-                call: rgb(0xc2410c),
+                call: rgb(0xc42b3a),
+                call_back: rgb(0xe46c7c).alpha(0.4),
                 bad: rgb(0xdc2626),
             }
         }
@@ -280,6 +283,7 @@ impl Palette {
             good: c.text,
             warn,
             call: warn,
+            call_back: warn.alpha(0.3),
             bad: warn,
         }
     }

@@ -738,6 +738,8 @@ pub struct State {
     pub stash: Stash,
     pub screen: ScreenTime,
     pub habits: Habits,
+    /// When each app was last in front, in seconds since 1970. Under no name: since when that is noted.
+    pub seen: HashMap<String, i64>,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
@@ -945,6 +947,7 @@ impl State {
             stash: Default::default(),
             screen: Default::default(),
             habits: Default::default(),
+            seen: Default::default(),
             accounts: vec![],
             found: Default::default(),
             github: vec![],
@@ -1476,7 +1479,22 @@ impl State {
         let number = |id: &str| self.numbers.get(&id.to_lowercase()).cloned();
         let of_window = || self.wins.iter().filter(|w| t.windows.contains(&w.hwnd)).find_map(|w| number(&w.aumid));
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
-        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).map(Badge::Number))
+        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(Badge::Number))
+    }
+    /// How many notifications of an open app came since it was last in front. A program tells its badge only when that changes,
+    /// so of one from before we started nobody else knows.
+    fn waiting(&self, t: &Task) -> Option<String> {
+        if t.windows.is_empty() || t.windows.contains(&self.active) {
+            return None;
+        }
+        let since = *self.seen.get(&t.id).or_else(|| self.seen.get(""))?;
+        // Those of websites are the browser's only by name.
+        let n = self.notes.iter().filter(|n| n.at > since && n.source.is_none() && !self.mutes(n) && self.sender(n) == t.id).count();
+        match n {
+            0 => None,
+            1..=99 => Some(n.to_string()),
+            _ => Some("99+".into()),
+        }
     }
     /// How far an app is with something; of several windows the one that will take longest.
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
@@ -1900,6 +1918,32 @@ pub mod tests {
         assert!(st.badge(&task("Shop.Chat_x!App", &[])) == Some(Badge::Number("3".into())));
         st.cfg.bar.badges = false;
         assert!(st.badge(&task("Shop.Chat_x!App", &[])).is_none() && st.badge(&task("a", &[11])).is_none(), "switched off");
+    }
+    #[test]
+    fn what_came_since_an_app_was_in_front_is_counted() {
+        let mut st = with(vec![]);
+        let note = |id: u32, at: i64, source: Option<&str>| os::notify::Note {
+            id,
+            app: "Chat".into(),
+            aumid: "chat".into(),
+            title: String::new(),
+            body: String::new(),
+            at,
+            face: None,
+            picture: None,
+            click: None,
+            source: source.map(Into::into),
+            tray: None,
+            asks: false,
+        };
+        st.notes = vec![note(1, 50, None), note(2, 110, None), note(3, 120, None), note(4, 130, Some("example.org"))];
+        let task = |windows: &[isize]| Task { id: "chat".into(), windows: windows.to_vec(), pinned: true };
+        assert!(st.badge(&task(&[7])).is_none(), "nobody knows since when");
+        st.seen = [(String::new(), 0), ("chat".into(), 100)].into();
+        assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into())));
+        assert!(st.badge(&task(&[])).is_none(), "it is not open");
+        st.active = 7;
+        assert!(st.badge(&task(&[7])).is_none(), "it is in front");
     }
     #[test]
     fn an_app_shows_the_work_that_will_take_longest() {
