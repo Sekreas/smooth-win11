@@ -557,18 +557,21 @@ fn main(ui: &mut Ui, mut a: Rect) {
     for (d, v) in smooth_core::bluetooth::rings(&st.net.devices) {
         let text = smooth_core::i18n::percent(v);
         let w = ui.p.measure(&text, 12.5, 400) + 2.0;
-        if foot.w < 24.0 + 7.0 + w {
+        let wide = 8.0 + 24.0 + 7.0 + w + 10.0;
+        if foot.w < wide {
             break;
         }
-        let whole = foot.cut_left(24.0 + 7.0 + w);
-        let r = rect(whole.x, whole.y, 24.0, whole.h);
+        // Its edge is in line with those of the tiles above.
+        let whole = foot.cut_left(wide);
+        ui.plate(whole, 10.0, c.card);
+        let r = rect(whole.x + 8.0, whole.y, 24.0, whole.h);
         let col = super::bar::device_color(v, &c);
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.0, v as f32 / 100.0, col, c.track);
         ui.p.icon(device_glyph(d.kind), r, 11.0, c.text);
         ui.text(&text, rect(r.right() + 7.0, whole.y, w, whole.h), 12.5, 400, c.dim);
-        let s = ui.spot(whole.inset(-4.0, 2.0), &pair(&d.name, &text), 10.0, Act::Open(What::Quick(Quick::Bluetooth)));
+        let s = ui.spot(whole, &pair(&d.name, &text), 10.0, Act::Open(What::Quick(Quick::Bluetooth)));
         s.tip = Some(format!("{} · {text}", d.name));
-        foot.cut_left(14.0);
+        foot.cut_left(8.0);
     }
 }
 
