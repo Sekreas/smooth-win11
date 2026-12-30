@@ -80,6 +80,11 @@ impl Window {
         let empty = ((100.0 - self.used) * gone as f32 / self.used) as i64;
         (empty < left).then_some(empty.max(0))
     }
+    /// The same, if that is worth a word: within the hour, and long before the reset.
+    pub fn soon(&self, now: i64) -> Option<i64> {
+        let left = self.runs_out(now).filter(|s| (1..=3600).contains(s))?;
+        ((50.0..NEARLY).contains(&self.used) && self.resets_at - now > left + 900).then_some(left)
+    }
     /// A share of it, 0–1, in money.
     pub fn money(&self, share: f32) -> Option<Money> {
         self.worth.as_ref().map(|w| Money { amount: w.amount * share as f64, unit: w.unit.clone() })
@@ -393,6 +398,13 @@ mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { used, resets_at, length, ..Default::default() }
+    }
+    #[test]
+    fn a_limit_that_will_not_last_is_told_in_time() {
+        // Half of five hours gone.
+        let w = |used| Window { used, resets_at: 9000, length: 18000, ..Default::default() };
+        assert_eq!([w(40.0), w(60.0), w(95.0)].map(|w| w.soon(0)), [None; 3], "enough left, far off, or told already");
+        assert!(w(75.0).soon(0).is_some_and(|s| (2900..3100).contains(&s)));
     }
     #[test]
     fn ignores_nonfinite_custom_usage() {

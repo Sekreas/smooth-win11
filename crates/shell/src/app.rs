@@ -291,6 +291,10 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// The limits that were said to run out early, and when each of them starts over.
+    early: HashMap<(String, String, i64), i64>,
+    /// The music stopped because somebody focuses.
+    hushed: bool,
     /// The files with limits of one's own.
     sources: Vec<(String, Option<os::files::Watch>)>,
     agents: [AgentsOf; Maker::ALL.len()],
@@ -508,6 +512,8 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            early: HashMap::new(),
+            hushed: false,
             sources: vec![],
             agents: Default::default(),
             unanswered: None,
@@ -1770,15 +1776,30 @@ impl App {
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => {
-                if self.panel() == Some(&What::Downloads) {
+                let list = What::Folder(views::downloads::FOLDER.into());
+                if self.panel() == Some(&list) {
                     // It appears in the list.
-                    return jobs::downloads(&self.link);
+                    return jobs::list_folder(&self.link, views::downloads::FOLDER.into());
                 }
                 self.downloaded(d)
             }
-            Msg::Downloads(v) => {
-                st.downloads = v;
+            Msg::Listed(folder, v) => {
+                st.listed = (folder, v);
                 self.dirty |= topic::VIEW;
+            }
+            Msg::ChosenFolder(p) => self.set(|c| {
+                if !c.bar.folders.contains(&p) {
+                    c.bar.folders.push(p);
+                }
+            }),
+            Msg::Look(l) => {
+                st.looked = Some(l);
+                if self.panel() == Some(&What::Look) {
+                    self.dirty |= topic::VIEW;
+                    return;
+                }
+                let here = self.here();
+                self.open(What::Look, Some(here), None);
             }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
@@ -2308,9 +2329,11 @@ impl App {
         keys::CLIPS.store(on && clips, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
         keys::NOTES.store(on, Relaxed);
+        let look = on && g.look_key;
+        keys::LOOK.store(look, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks || look) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2754,7 +2777,7 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Notices | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
-            What::Windows(_) | What::Downloads => Island::Apps,
+            What::Windows(_) | What::Folder(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -2894,7 +2917,7 @@ impl App {
                 }
             }
             What::Notices => self.st.unfolded = None,
-            What::Downloads => jobs::downloads(&self.link),
+            What::Folder(f) => jobs::list_folder(&self.link, f.clone()),
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
@@ -2954,6 +2977,11 @@ impl App {
         match p.what {
             What::Switcher => self.clear_switch(),
             What::Start => self.theirs.closed(),
+            What::Look => {
+                self.st.looked = None;
+                // Pictures of that size are not kept.
+                self.st.icons.borrow_mut().retain(|k, _| !k.starts_with(crate::icons::LOOK));
+            }
             _ => {}
         }
         self.commit_field();
@@ -3357,17 +3385,27 @@ impl App {
     fn limits(&mut self) {
         let now = util::now();
         let seats = usage::seats(&self.st.cfg.ai, &self.st.accounts);
-        let mut news = vec![];
+        let (mut news, mut soon) = (vec![], vec![]);
         for (p, seat) in self.st.accounts.iter().zip(seats) {
             for w in &p.windows {
                 let is = w.current(now);
                 let was = self.used_up.insert((p.id.clone(), w.label.clone(), w.length), is.used);
                 if let Some(t) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Showing::Hidden) {
                     news.push((p.name.clone(), t, is));
+                } else if let Some(left) = is.soon(now).filter(|_| seat != Showing::Hidden) {
+                    // Once until it starts over. That time is not always told to the second.
+                    let key = (p.id.clone(), w.label.clone(), w.length);
+                    if self.early.insert(key, is.resets_at).is_none_or(|t| (t - is.resets_at).abs() > 600) {
+                        soon.push((p.name.clone(), left, is));
+                    }
                 }
             }
         }
         if self.st.cfg.ai.warn && !self.quiet() {
+            for (name, left, w) in soon {
+                let runs_out = tr("at this pace runs out in {}").replace("{}", &smooth_core::i18n::span(left));
+                self.say(&pair(name, views::widgets::window_name(&w)), &(views::bar::limit(&self.st.cfg.ai, w.used) + comma() + &runs_out));
+            }
             for (name, t, w) in news {
                 let what = views::widgets::window_name(&w);
                 let limit = |used| views::bar::limit(&self.st.cfg.ai, used);
@@ -3554,8 +3592,29 @@ impl App {
             (t.to, t.until) = (to, t.until.max(Instant::now() + Duration::from_secs(20)));
         }
     }
+    /// Stop the music for as long as somebody focuses.
+    pub fn hush_music(&mut self) {
+        if self.st.cfg.home.focus_pauses && self.st.track.as_ref().is_some_and(|t| t.playing) {
+            self.hushed = true;
+            self.toggle_music();
+        }
+    }
+    /// It goes on, unless somebody has seen to that already.
+    pub fn music_again(&mut self) {
+        if std::mem::take(&mut self.hushed) && self.st.track.as_ref().is_some_and(|t| !t.playing) {
+            self.toggle_music();
+        }
+    }
+    fn toggle_music(&mut self) {
+        if let Some(t) = &mut self.st.track {
+            (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
+        }
+        let _ = self.to.media.send(media::Cmd::Toggle);
+        self.dirty |= topic::MEDIA;
+    }
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
+        self.music_again();
         if self.st.cfg.home.ring {
             audio::ring(true);
         } else {

@@ -73,7 +73,9 @@ pub enum Msg {
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
     Downloaded(os::downloads::Download),
-    Downloads(Vec<os::downloads::Entry>),
+    Listed(String, Vec<os::downloads::Entry>),
+    ChosenFolder(String),
+    Look(os::look::Look),
     /// Can Windows read words in pictures?
     Reads(bool),
     /// The words in a picture, or what went wrong.
@@ -407,9 +409,33 @@ pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
 }
-pub fn downloads(link: &Link) {
+/// See what is newest in a folder of the bar.
+pub fn list_folder(link: &Link, folder: String) {
     let link = link.clone();
-    thread("latest downloads", move || link.send(Msg::Downloads(os::downloads::latest(20))));
+    thread("folder", move || {
+        let own = Some(folder.as_str()).filter(|f| *f != crate::views::downloads::FOLDER);
+        let all = os::downloads::latest(own, 20);
+        link.send(Msg::Listed(folder, all))
+    });
+}
+pub fn choose_folder(link: &Link) {
+    let link = link.clone();
+    thread("choose folder", move || {
+        if let Some(p) = crate::pick::folder() {
+            link.send(Msg::ChosenFolder(p));
+        }
+    });
+}
+/// See what is chosen in Explorer.
+pub fn look(link: &Link) {
+    let link = link.clone();
+    thread("look", move || {
+        // It gets the key as well, and may choose something with it.
+        std::thread::sleep(Duration::from_millis(30));
+        if let Some(l) = os::look::selected() {
+            link.send(Msg::Look(l));
+        }
+    });
 }
 pub fn documents(link: &Link, id: String) {
     let (link, turn) = (link.clone(), DOCUMENTS.next());

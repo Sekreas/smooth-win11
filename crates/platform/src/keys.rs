@@ -24,6 +24,8 @@ pub enum Key {
     Search,
     /// Win+V: what was copied.
     Clips,
+    /// Space in Explorer. It gets the key as well.
+    Look,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
     Sound,
     /// Alt+Tab pressed; true goes backwards.
@@ -56,6 +58,7 @@ pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
+pub static LOOK: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
 pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
@@ -538,6 +541,9 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     }
                 }
                 let h = Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) };
+                if v == VK_SPACE && down && !held(v) && !(h.win || h.alt || h.ctrl || h.shift) && LOOK.load(Relaxed) && crate::look::here() {
+                    STATE.with_borrow(|(_, post)| post.iter().for_each(|p| p(Key::Look)));
+                }
                 let language = LANGUAGE.load(Relaxed);
                 if language > 0 && may_change_language(vk, down, h, language > 1) {
                     STATE.with_borrow(|(_, post)| post.iter().for_each(|p| p(Key::Language)));

@@ -4,6 +4,7 @@ pub mod bell;
 pub mod clips;
 pub mod downloads;
 pub mod home;
+pub mod look;
 pub mod marks;
 pub mod menu;
 pub mod note;
@@ -66,7 +67,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
         What::Calendar => tr("Calendar").into(),
         What::Notices => tr("Notifications").into(),
-        What::Downloads => tr("Downloads").into(),
+        What::Folder(f) => downloads::name(f),
+        What::Look => st.looked.as_ref().map_or(String::new(), |l| l.name.clone()),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -117,7 +119,7 @@ pub fn topics(w: &What) -> u32 {
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
         What::Notices => NOTES | ICONS | CLOCK | VIEW,
-        What::Downloads => ICONS | CLOCK | VIEW,
+        What::Folder(_) | What::Look => ICONS | CLOCK | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -213,7 +215,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Player => home::player_size(st),
         What::Calendar => home::month_size(st, ctx),
         What::Notices => home::notices_size(st, ctx),
-        What::Downloads => downloads::size(st, ctx),
+        What::Folder(f) => downloads::size(st, ctx, f),
+        What::Look => look::size(ctx),
         What::Start => start::size(st, ctx),
         What::StartFolder(_) => start::folder_size(st, ctx),
         What::Code => bar::CODE_SIZE,
@@ -248,7 +251,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Calendar | What::Notices | What::Downloads | What::Windows(_) | What::Note => 24.0,
+        What::Widget(_) | What::Weather | What::Calendar | What::Notices | What::Folder(_) | What::Windows(_) | What::Note => 24.0,
         _ => 28.0,
     };
     round * st.cfg.look.corners / 100.0
@@ -261,7 +264,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Player => home::draw_player(ui),
         What::Calendar => home::month(ui),
         What::Notices => home::notices(ui),
-        What::Downloads => downloads::draw(ui),
+        What::Folder(f) => downloads::draw(ui, f),
+        What::Look => look::draw(ui),
         What::Start => start::draw(ui),
         What::StartFolder(_) => start::folder(ui),
         What::Code => bar::code(ui),
@@ -296,7 +300,8 @@ pub fn body(ui: &mut Ui, w: &What) {
             let a = ui.p.area();
             home::notes(ui, a)
         }
-        What::Downloads => downloads::body(ui),
+        What::Folder(f) => downloads::body(ui, f),
+        What::Look => look::body(ui),
         What::Start => start::body(ui),
         What::StartFolder(_) => start::folder_body(ui),
         What::Clips => clips::body(ui),

@@ -56,7 +56,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         items.retain(|i| i.kind != Island::Pill);
     }
     // The apps take what the others leave.
-    let always = (1 + bar.recycle_bin as u8 + bar.downloads as u8) as f32 * bar::SLOT;
+    let always = (1 + bar.recycle_bin as usize + bar.downloads as usize + bar.folders.len()) as f32 * bar::SLOT;
     let owner = grown.map(|(i, _)| i);
     let (n, titles) = (st.tasks_on(ctx.monitor).len(), bar::titles(st, *ctx).1);
     loop {

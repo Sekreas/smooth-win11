@@ -18,6 +18,9 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+/// A picture as large as it is shown for a look at a file.
+pub const LOOK: &str = "look:";
+
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     // Windows cannot look into the pictures that were copied.
@@ -28,6 +31,9 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix(BIG) {
         let big = crate::jobs::BIG;
         return ours(p, big).or_else(|| image::load(p, big).ok()).or_else(|| apps::preview(p, 256));
+    }
+    if let Some(p) = key.strip_prefix(LOOK) {
+        return image::load(p, 1600).ok().or_else(|| apps::preview(p, 1024));
     }
     if let Some(p) = key.strip_prefix("wall:") {
         return image::load(p, 280).ok();
@@ -46,6 +52,8 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     }
     // Without an icon in the program Windows would only give a blank one.
     let own = window.filter(|_| matches!(ext.as_str(), "exe" | "lnk") && !apps::has_icon(key)).and_then(wins::icon);
+    // Nor does it know that of a website that was installed as an app.
+    let own = own.or_else(|| apps::web_icon(key).or_else(|| window.filter(|_| key.contains("._crx_")).and_then(wins::icon)));
     let app = || apps::icon(key, SIZE.load(Relaxed), LIGHT.load(Relaxed));
     own.or_else(app).or_else(|| apps::sender_icon(key)).or_else(|| window.and_then(wins::icon)).map(round)
 }

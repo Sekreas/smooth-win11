@@ -1503,6 +1503,7 @@ impl App {
                 }
                 return self.show_folder(None);
             }
+            VK_SPACE if self.panel() == Some(&What::Look) => return self.close(true),
             VK_ESCAPE if self.st.peek && self.panel() == Some(&What::Clips) => return self.peek(),
             VK_ESCAPE => {
                 match self.st.field {
@@ -1860,6 +1861,13 @@ impl App {
             }
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
+            Key::Look => {
+                if self.panel() == Some(&What::Look) {
+                    self.close(true);
+                } else {
+                    crate::jobs::look(&self.link);
+                }
+            }
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => toggle(self, What::Notices, false),
