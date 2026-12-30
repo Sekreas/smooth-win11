@@ -561,9 +561,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
         if foot.w < wide {
             break;
         }
-        // Its edge is in line with those of the tiles above.
+        // What lights up under the mouse is in line with the tiles above. Without the mouse there is no plate.
         let whole = foot.cut_left(wide);
-        ui.plate(whole, 10.0, c.card);
         let r = rect(whole.x + 8.0, whole.y, 24.0, whole.h);
         let col = super::bar::device_color(v, &c);
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.0, v as f32 / 100.0, col, c.track);
