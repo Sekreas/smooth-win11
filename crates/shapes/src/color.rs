@@ -169,6 +169,8 @@ pub struct Palette {
     pub edge: Option<Color>,
     pub good: Color,
     pub warn: Color,
+    /// An app that wants to be looked at.
+    pub call: Color,
     pub bad: Color,
 }
 
@@ -203,6 +205,7 @@ impl Palette {
                 edge: None,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
+                call: rgb(0xff8a3d),
                 bad: rgb(0xf87171),
             }
         } else {
@@ -234,6 +237,7 @@ impl Palette {
                 edge: None,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),
+                call: rgb(0xc2410c),
                 bad: rgb(0xdc2626),
             }
         }
@@ -275,6 +279,7 @@ impl Palette {
             edge: Some(c.text),
             good: c.text,
             warn,
+            call: warn,
             bad: warn,
         }
     }

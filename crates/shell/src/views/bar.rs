@@ -912,9 +912,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let mark = if ringed { mark } else { 16.0 };
                 if ringed || marks {
                     f.add(if ringed { size } else { mark }, |ui, r| {
-                        limit_rings(ui, r, windows, (size - width) / 2.0, width, if quiet { c.dim } else { c.accent });
+                        let own = p.and_then(|p| super::marks::colour(&p.maker));
+                        limit_rings(ui, r, windows, (size - width) / 2.0, width, own.unwrap_or(if quiet { c.dim } else { c.accent }));
                         if let Some(p) = p.filter(|_| marks) {
-                            super::marks::draw(ui.p, &p.maker, r.center(mark, mark), c.text);
+                            super::marks::draw(ui.p, &p.maker, r.center(mark, mark), own.unwrap_or(c.text));
                         }
                     });
                 }
@@ -1138,7 +1139,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 return;
             }
             if alert {
-                ui.p.fill(cell(r, edge, LIT_W, LIT_H), LIT, c.warn.alpha(0.22));
+                ui.p.fill(cell(r, edge, LIT_W, LIT_H), LIT, c.call.alpha(0.26));
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -1163,7 +1164,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                     _ => 9.0,
                 };
                 let col = if alert {
-                    c.warn
+                    c.call
                 } else if on {
                     c.accent
                 } else {
@@ -1176,7 +1177,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if n < tasks.len() {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
-            ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
+            ui.p.icon(g::MORE, r, 16.0, if alert { c.call } else { c.dim });
             ui.spot(cell(r, edge, LIT_W, LIT_H), tr("More apps"), LIT, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
@@ -1330,7 +1331,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(11.0);
             f.add(26.0, |ui, r| match st.app_by(a.by) {
                 Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
-                None if a.by != Maker::T3 => super::marks::draw(ui.p, a.by.name(), r.center(20.0, 20.0), c.text),
+                None if a.by != Maker::T3 => super::marks::draw(ui.p, a.by.name(), r.center(20.0, 20.0), super::marks::colour(a.by.name()).unwrap_or(c.text)),
                 None => ui.p.icon(g::CODE, r, 16.0, c.dim),
             });
             f.gap(10.0);

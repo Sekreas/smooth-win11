@@ -25,7 +25,6 @@ pub fn whole(t: &Toast) -> (String, Act) {
         To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
         To::File(p) => Act::Url(p.clone()),
         To::Update => Act::Open(What::Update),
-        To::Shot(p) => Act::Edit(p.clone()),
     };
     (pair(t.note.whole_sender(), format!("{}. {}", t.note.title, t.note.body)), act)
 }
@@ -61,9 +60,9 @@ pub fn face(ui: &mut Ui, t: &Toast, r: Rect) {
 fn words(st: &State) -> f32 {
     WORDS - if picture(st).is_some() { THUMB.0 + 10.0 } else { 0.0 }
 }
-/// The picture that comes with it, unless it is a screenshot, which has a card of its own.
+/// The picture that comes with it.
 fn picture(st: &State) -> Option<&str> {
-    st.toast.as_ref().filter(|t| !matches!(t.to, To::Shot(_)))?.note.picture.as_deref()
+    st.toast.as_ref()?.note.picture.as_deref()
 }
 /// All of the picture, as large as it fits.
 fn thumb(ui: &mut Ui, path: &str, r: Rect) {
@@ -76,9 +75,6 @@ fn thumb(ui: &mut Ui, path: &str, r: Rect) {
     ui.p.stroke(r, 8.0, 1.0, ui.c.line);
 }
 pub fn size(st: &State, sh: &Shared) -> (f32, f32) {
-    if st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Shot(_))) {
-        return (W, THUMB.1 + 24.0);
-    }
     let body = st.toast.as_ref().map_or("", |t| &t.note.body);
     let h = if body.is_empty() { 0.0 } else { sh.measure(body, 12.5, 400, Some(words(st))).1.min(MOST).ceil() + 1.0 };
     (W, TOP + h.max(if picture(st).is_some() { THUMB.1 } else { 0.0 }) + 14.0)
@@ -90,19 +86,9 @@ pub fn draw(ui: &mut Ui) {
     let (label, act) = whole(t);
     let s = ui.spot(a, &label, 0.0, act);
     s.glow = Some(super::radius(st, &What::Note, (a.w, a.h)));
-    s.take = if matches!(t.to, To::Shot(_)) { st.shot.map(|s| s.id) } else { super::bar::offered(st) };
+    s.take = super::bar::offered(st);
     s.alt = about(st, n, t.to == To::Flash).unwrap_or(Act::None);
-    if !matches!(t.to, To::Shot(_)) {
-        face(ui, t, rect(12.0, 15.0, 36.0, 36.0));
-    }
-    if let To::Shot(p) = &t.to {
-        thumb(ui, p, rect(12.0, 12.0, THUMB.0, THUMB.1));
-        let x = THUMB.0 + 26.0;
-        ui.text(&n.title, rect(x, a.cy() - 19.0, a.w - x - 42.0, 20.0), 13.5, 600, c.text);
-        ui.text(tr("Draw on it"), rect(x, a.cy() + 1.0, a.w - x - 42.0, 17.0), 12.0, 400, c.dim);
-        ui.icon_button(rect(a.w - 38.0, 8.0, 28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-        return;
-    }
+    face(ui, t, rect(12.0, 15.0, 36.0, 36.0));
     ui.text(&n.app, rect(X, 13.0, WORDS - 58.0, 17.0), 11.5, 400, c.faint);
     ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(X, 31.0, WORDS, 20.0), 13.5);
     if let Some(p) = picture(st) {

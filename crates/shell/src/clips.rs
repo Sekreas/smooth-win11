@@ -402,37 +402,11 @@ impl App {
         if self.panel() == Some(&What::Shot) {
             self.close(false);
         }
-        if self.st.cfg.alerts.in_pill && self.st.cfg.alerts.card != smooth_core::config::Corner::Off {
-            let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
-            self.st.shot = Some(Shot { id, until: now + secs, away: false });
-            if !self.focused() {
-                self.st.toast = Some(Toast { note: self.shot_note(&path), until: now + secs, to: To::Shot(path) });
-                self.st.told_on = self.teller();
-            }
-            self.dirty |= topic::PILL | topic::NOTES;
-            return;
-        }
         let away = !self.motion.flight().is_zero();
         let until = now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight();
         self.st.shot = Some(Shot { id, until, away });
         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;
-    }
-    fn shot_note(&self, path: &str) -> smooth_platform::notify::Note {
-        smooth_platform::notify::Note {
-            id: 0,
-            app: smooth_core::APP.into(),
-            aumid: String::new(),
-            title: tr("Screenshot").into(),
-            body: String::new(),
-            at: smooth_platform::util::now(),
-            face: None,
-            picture: Some(path.into()),
-            click: None,
-            source: None,
-            tray: None,
-            asks: false,
-        }
     }
     /// The pill knows where the picture goes, so off it flies.
     pub fn take_off(&mut self) {

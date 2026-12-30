@@ -478,8 +478,6 @@ pub struct Toast {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum To {
-    /// A screenshot, to draw on.
-    Shot(String),
     /// Whoever sent it.
     Sender,
     /// The same, but it only flashed.
@@ -1371,7 +1369,7 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor) && self.cfg.alerts.card == Corner::Off);
         // On a card in the corner it has more room.
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now && self.cfg.alerts.card == Corner::Off);
+        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot

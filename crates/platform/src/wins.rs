@@ -2,8 +2,8 @@
 use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
-use smooth_core::config::Profile;
-use smooth_core::layout::{follow_room, land, Sides};
+use smooth_core::config::{Edge, Profile};
+use smooth_core::layout::{clear_of, follow_room, land, Sides};
 use smooth_core::tasks::Aside;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -906,6 +906,23 @@ pub fn let_banner() -> bool {
     true
 }
 
+type Bounds = (i32, i32, i32, i32);
+/// Where the bars are, as `left, top, right, bottom`, and at which edge. Steam lays its notifications there, below the bar.
+pub static BARS: Mutex<Vec<(Bounds, Edge)>> = Mutex::new(vec![]);
+fn is_steam_toast(h: HWND) -> bool {
+    title(id(h)).starts_with("notificationtoasts") && process_path(pid(h)).is_some_and(|e| file_stem(&e).eq_ignore_ascii_case("steamwebhelper"))
+}
+fn lift(h: HWND) {
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(h, &mut r) }.is_err() {
+        return;
+    }
+    let to = BARS.lock().unwrap().iter().find_map(|(bar, edge)| clear_of((r.left, r.top, r.right, r.bottom), *bar, *edge));
+    if let Some((x, y)) = to {
+        put(h, x, y);
+    }
+}
+
 /// Report `Change::Moved` as well.
 pub static FOLLOW: AtomicBool = AtomicBool::new(false);
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
@@ -916,6 +933,8 @@ thread_local! {
     static FOLLOWED: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
     /// Listens to the thread of the banner that is there.
     static BANNERS: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+    /// Listens to the thread of Steam that has shown a notification.
+    static TOASTS: Cell<Option<(u32, HWINEVENTHOOK)>> = const { Cell::new(None) };
     static MOVED: Cell<Option<Instant>> = const { Cell::new(None) };
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -945,6 +964,7 @@ pub fn watch(post: Post<Change>) {
             EVENT_OBJECT_SHOW => {
                 match class(h).as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
+                    "SDL_app" if is_steam_toast(h) => return toast(h),
                     ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),
                     _ => return,
                 }
@@ -974,6 +994,24 @@ pub fn watch(post: Post<Change>) {
         if obj == OBJID_WINDOW.0 && child == 0 && NO_BANNERS.load(Relaxed) && is_banner(h) && put_away(h) {
             tell(Change::Banner);
         }
+    }
+    /// Steam moves it on when the next one comes.
+    unsafe extern "system" fn slid(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+        if obj == OBJID_WINDOW.0 && child == 0 && is_steam_toast(h) {
+            lift(h);
+        }
+    }
+    fn toast(h: HWND) {
+        lift(h);
+        let thread = unsafe { GetWindowThreadProcessId(h, None) };
+        if TOASTS.get().is_some_and(|t| t.0 == thread) {
+            return;
+        }
+        if let Some((_, old)) = TOASTS.take() {
+            let _ = unsafe { UnhookWinEvent(old) };
+        }
+        let e = EVENT_OBJECT_LOCATIONCHANGE;
+        TOASTS.set(Some((thread, unsafe { SetWinEventHook(e, e, None, Some(slid), 0, thread, WINEVENT_OUTOFCONTEXT) })));
     }
     fn banner(h: HWND, there: bool) {
         if let Some(old) = BANNERS.take() {
