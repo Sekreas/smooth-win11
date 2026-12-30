@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.6
+
+### Změněné
+
+- Aplikace, která chce pozornost, vypadá jako ve Windows 11: tmavě červené podbarvení a dlouhá růžová čárka pod ikonou.
+
+### Opravené
+
+- Červené kolečko s počtem je na ikoně i tehdy, když ho aplikace poslala dřív, než se Smooth spustil. Smooth v tom případě spočítá oznámení, která přišla od chvíle, kdy jsi aplikaci naposledy otevřel.
+
 ## 0.7.5
 
 ### Změněné

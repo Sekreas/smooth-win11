@@ -173,6 +173,7 @@ const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
+const SEEN: &str = "seen.json";
 
 /// Where the agents of a program come from.
 #[derive(Default)]
@@ -195,6 +196,7 @@ pub struct Unsaved {
     pub stash: bool,
     pub screen: bool,
     pub habits: bool,
+    pub seen: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -457,6 +459,9 @@ impl App {
         st.stash.most = Some(st.cfg.feeds.remember);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
+        st.seen = store::load(&file(SEEN));
+        // What came before there was such a list is old news.
+        st.seen.entry(String::new()).or_insert_with(util::now);
         st.contrast = util::contrast();
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
@@ -1542,7 +1547,13 @@ impl App {
         smooth_core::tasks::used(&mut self.recent, if own { front } else { h });
         if self.st.active != h {
             self.screen_time();
-            self.st.active = h;
+            let before = std::mem::replace(&mut self.st.active, h);
+            for w in [before, h] {
+                if let Some(id) = self.st.owner.get(&w) {
+                    self.st.seen.insert(id.clone(), util::now());
+                    self.unsaved.seen = true;
+                }
+            }
             self.st.attention.remove(&h);
             if let Some(id) = self.st.owner.get(&h) {
                 self.st.blinking.remove(id);
@@ -3088,7 +3099,7 @@ impl App {
             }
         }
         self.banners();
-        self.dirty |= topic::NOTES;
+        self.dirty |= topic::NOTES | topic::APPS;
     }
     /// What we show needs no banner of Windows. While we may not read it, there is only the banner.
     fn banners(&self) {
@@ -3759,6 +3770,9 @@ impl App {
         if u.habits {
             ok &= to.save(file(HABITS), &st.habits).is_ok();
         }
+        if u.seen {
+            ok &= to.save(file(SEEN), &st.seen).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -3775,6 +3789,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
+            Some(SEEN) => u.seen = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);
