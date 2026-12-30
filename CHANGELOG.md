@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.14
+
+### Nové
+- Alt+mezerník otevře hledání, kdekoli zrovna jsi. Vypíná se v Nastavení → Zkratky. Win+S funguje dál a má tam vlastní přepínač.
+
+### Opravené
+- Baterie v rychlém nastavení mají vlastní dlaždice zarovnané s ostatními.
+
 ## 0.7.13
 
 ### Nové

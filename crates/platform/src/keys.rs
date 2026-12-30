@@ -58,6 +58,8 @@ pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
+/// Alt+Space opens the search.
+pub static ALT_SPACE: AtomicBool = AtomicBool::new(false);
 pub static LOOK: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
@@ -148,6 +150,7 @@ struct On {
     volume: bool,
     clips: bool,
     search: bool,
+    alt_space: bool,
     notes: bool,
     switching: bool,
     /// This is the key above Tab, and Alt with it is ours. What it types depends on the keyboard.
@@ -339,6 +342,11 @@ impl Machine {
             // Holding the key does not close one after the other.
             return Verdict { swallow: true, mask: false, key: (down && !(was && k == VK_DELETE)).then_some(Key::SwitchKey(k.0)) };
         }
+        // Windows would open the small menu of the window. Not with AltGr either.
+        if on.alt_space && v == VK_SPACE && self.alt && !self.win && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
+            self.alt_kept |= down;
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Search) };
+        }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             if !self.alt && ctrl && !self.shift && vk == 0x56 && on.win {
@@ -519,6 +527,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
                     search: SEARCH.load(Relaxed),
+                    alt_space: ALT_SPACE.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // By its place on the keyboard.
@@ -631,8 +640,21 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On =
-        On { win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
+    const ALL: On = On {
+        win_only: false,
+        win: true,
+        their_start: false,
+        alt_tab: true,
+        volume: true,
+        clips: true,
+        search: true,
+        alt_space: true,
+        notes: true,
+        switching: false,
+        above_tab: false,
+        deaf: false,
+        locked: false,
+    };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -640,6 +662,23 @@ mod tests {
     const ALT: u16 = VK_LMENU.0;
     const TAB: u16 = VK_TAB.0;
 
+    #[test]
+    fn alt_and_space_open_the_search() {
+        const SPACE: u16 = VK_SPACE.0;
+        let press = [(ALT, true), (SPACE, true), (SPACE, true), (SPACE, false), (ALT, false)];
+        let v = run(&mut Machine::default(), &ALL, &press);
+        assert_eq!(v.iter().map(|v| v.key).collect::<Vec<_>>(), [None, Some(Key::Search), None, None, None], "once, however long it is held");
+        assert!(v[1].swallow && v[2].swallow && v[3].swallow && !v[4].swallow);
+        assert!(v[4].mask, "or the menu of the window in front would open");
+        // Without it, and with a third key, it belongs to the others.
+        let off = On { alt_space: false, ..ALL };
+        assert!(run(&mut Machine::default(), &off, &press).iter().all(|v| *v == Verdict::default()));
+        for with in [VK_LCONTROL.0, VK_LSHIFT.0] {
+            let v = run(&mut Machine::default(), &ALL, &[(with, true), (ALT, true), (SPACE, true), (SPACE, false)]);
+            assert!(!v[2].swallow && v[2].key.is_none(), "{with:#x}");
+        }
+        assert!(!run(&mut Machine::default(), &ALL, &[(SPACE, true)])[0].swallow, "alone it types");
+    }
     #[test]
     fn volume_keys_with_another_one_are_left_to_whoever_wants_them() {
         const UP: u16 = VK_VOLUME_UP.0;

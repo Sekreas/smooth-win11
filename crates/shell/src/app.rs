@@ -2356,11 +2356,13 @@ impl App {
         keys::CLIPS.store(on && clips, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
         keys::NOTES.store(on, Relaxed);
+        let alt_space = on && g.alt_space;
+        keys::ALT_SPACE.store(alt_space, Relaxed);
         let look = on && g.look_key;
         keys::LOOK.store(look, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks || look) {
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks || look || alt_space) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();

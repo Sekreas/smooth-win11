@@ -420,6 +420,8 @@ pub struct General {
     pub clips_key: bool,
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
+    /// Alt+Space opens our search as well.
+    pub alt_space: bool,
     /// Space shows what is chosen in Explorer.
     pub look_key: bool,
     pub clock: Clock,
@@ -1104,6 +1106,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             search_key: true,
+            alt_space: true,
             look_key: true,
             clock: Clock::Auto,
             week: Week::Auto,
