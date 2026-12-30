@@ -3006,7 +3006,10 @@ impl App {
         self.cover();
         match p.what {
             What::Switcher => self.clear_switch(),
-            What::Start => self.theirs.closed(),
+            What::Start => {
+                self.st.spotlight = false;
+                self.theirs.closed()
+            }
             What::Look => {
                 self.st.looked = None;
                 // Pictures of that size are not kept.

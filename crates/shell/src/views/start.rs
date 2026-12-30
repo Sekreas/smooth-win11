@@ -27,6 +27,11 @@ const FILE: f32 = 48.0;
 const LETTER: f32 = 30.0;
 const APP: f32 = 42.0;
 const AZ: &str = "A–Z";
+/// The search alone.
+const ALONE: f32 = 640.0;
+const ALONE_FIELD: f32 = 60.0;
+const ALONE_ROW: f32 = 46.0;
+const ALONE_PAD: f32 = 10.0;
 
 /// How many apps are next to each other, how many rows of pins there are before one has to scroll, and how many of all apps.
 fn shape(st: &State) -> (usize, usize, f32) {
@@ -111,6 +116,10 @@ fn shown_height(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    if st.spotlight {
+        let list = if searching(st) { st.results.len().clamp(1, ROWS) as f32 * ALONE_ROW + 2.0 * ALONE_PAD } else { 0.0 };
+        return (ALONE.min(ctx.w - 24.0), ALONE_FIELD + list);
+    }
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
@@ -128,11 +137,18 @@ fn rest(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 /// Where it is in the middle of the screen. The field stays where it is when typing turns Start into search.
 pub fn middle(st: &State, ctx: Ctx, s: (f32, f32)) -> Rect {
+    if st.spotlight {
+        // High enough for the longest list to end above the bar.
+        return rect(((ctx.w - s.0) / 2.0).round(), (ctx.h * 0.24).round(), s.0, s.1);
+    }
     let (m, top) = (crate::layout::middle(ctx, s), crate::layout::middle(ctx, rest(st, ctx)).y);
     rect(m.x, top.min(ctx.h - s.1 - 12.0).max(12.0), s.0, s.1)
 }
 
 pub fn draw(ui: &mut Ui) {
+    if ui.st.spotlight {
+        return alone(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     ui.field(a.cut_top(48.0), Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
@@ -170,6 +186,70 @@ pub fn draw(ui: &mut Ui) {
         let b = foot.cut_right(40.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
+}
+/// What is missing of the name of the chosen result, if what was typed is its beginning.
+pub fn ahead(st: &State) -> Option<&str> {
+    let t = st.drafts.get(&Field::Search).filter(|t| st.spotlight && !t.composing() && t.anchor == t.caret && t.caret == t.len())?;
+    let title = &st.results.get(st.selected)?.title;
+    let mut rest = title.chars();
+    let same = !t.text.trim().is_empty() && t.text.chars().all(|c| rest.next().is_some_and(|r| r.to_lowercase().eq(c.to_lowercase())));
+    Some(rest.as_str()).filter(|r| same && !r.is_empty())
+}
+/// Only a field, and below it what was found.
+fn alone(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    let field = a.cut_top(ALONE_FIELD);
+    let hint = tr("Search apps, files and the web");
+    let s = ui.spot(field, hint, 0.0, Act::Field(Field::Search));
+    s.role = Role::Field;
+    s.glow = None;
+    let mut text = field.inset(20.0, 0.0);
+    ui.p.icon(g::SEARCH, text.cut_left(20.0), 17.0, c.dim);
+    text.cut_left(12.0);
+    ui.edit(text, Field::Search, hint, 18.0);
+    if let (Some(rest), Some(caret), false) = (ahead(st), ui.out.caret, st.rtl) {
+        let x = caret.x + 1.0;
+        ui.text(rest, rect(x, text.y, text.right() - x, text.h), 18.0, 400, c.faint);
+    }
+    if !searching(st) {
+        return;
+    }
+    ui.p.fill(rect(ALONE_PAD, a.y, a.w - 2.0 * ALONE_PAD, 1.0), 0.0, c.track);
+    let mut a = a.inset(ALONE_PAD, ALONE_PAD);
+    if st.results.is_empty() {
+        return ui.center(tr("Nothing found"), a, 13.5, 400, c.dim);
+    }
+    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+        let q = a.cut_top(ALONE_ROW).inset(0.0, 1.0);
+        result(ui, q, i, h);
+        let mut r = q.inset(12.0, 0.0);
+        ui.picture(&h.icon, r.cut_left(26.0).center(24.0, 24.0));
+        r.cut_left(12.0);
+        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
+        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
+        r.cut_right(10.0);
+        let w = (ui.p.measure(&h.title, 14.0, 600) + 2.0).min(r.w);
+        ui.text(&h.title, r.cut_left(w), 14.0, 600, c.text);
+        r.cut_left(10.0);
+        if !h.sub.is_empty() && r.w > 60.0 {
+            ui.text(&h.sub, r, 12.0, 400, c.dim);
+        }
+    }
+}
+/// What can be done with a result, and whether it is the chosen one.
+fn result(ui: &mut Ui, q: Rect, i: usize, h: &Hit) {
+    let chosen = i == ui.st.selected;
+    if chosen {
+        ui.out.ring = Some((q, 13.0));
+    }
+    let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
+    s.role = Role::Radio(chosen);
+    s.alt = match (&h.act, &h.icon) {
+        (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
+        (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
+        _ => Act::None,
+    };
 }
 fn recent(st: &State) -> usize {
     if st.cfg.search.recent {
@@ -443,16 +523,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
     for (i, h) in st.results.iter().take(ROWS).enumerate() {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
-        if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
-        }
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
-        s.role = Role::Radio(i == st.selected);
-        s.alt = match (&h.act, &h.icon) {
-            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
-            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
-            _ => Act::None,
-        };
+        result(ui, q, i, h);
         let mut r = q.inset(10.0, 0.0);
         ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
         r.cut_left(12.0);
@@ -522,6 +593,29 @@ mod tests {
                 assert!(search.bottom() <= h && search.y <= start.y, "{search:?} on {w}x{h}");
                 assert!(h < 600.0 || search.y == start.y);
             }
+        }
+    }
+    #[test]
+    fn the_search_alone_grows_downwards_and_completes_names() {
+        let mut st = state(Config::default());
+        st.spotlight = true;
+        let hit = |title: &str| Hit { title: title.into(), sub: String::new(), icon: IconRef::Glyph(g::SEARCH), kind: "App", act: Act::None, more: vec![], score: 0 };
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0)] {
+            let ctx = Ctx { apps: 0, monitor: 0, w, h };
+            st.drafts.clear();
+            st.results.clear();
+            let rest = middle(&st, ctx, super::size(&st, ctx));
+            assert_eq!(rest.h, ALONE_FIELD);
+            st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("cA"));
+            st.results = (0..20).map(|_| hit("Calendar")).collect();
+            let full = middle(&st, ctx, super::size(&st, ctx));
+            assert!((full.x, full.y) == (rest.x, rest.y) && full.bottom() < h - 60.0, "{full:?}");
+        }
+        assert_eq!(ahead(&st), Some("lendar"));
+        for (typed, title) in [("Calendar", "Calendar"), ("len", "Calendar"), (" ", " x")] {
+            st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new(typed));
+            st.results = vec![hit(title)];
+            assert_eq!(ahead(&st), None, "{typed}");
         }
     }
     #[test]

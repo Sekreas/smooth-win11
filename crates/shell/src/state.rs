@@ -781,6 +781,8 @@ pub struct State {
     pub field: Option<Field>,
     pub results: Vec<Hit>,
     pub start_folder: Option<u32>,
+    /// Start is only its search, in the middle of the screen.
+    pub spotlight: bool,
     /// The folders that are open in the list of all apps.
     pub open_folders: std::collections::BTreeSet<String>,
     pub pin_drag: Option<smooth_core::start::Drag>,
@@ -988,6 +990,7 @@ impl State {
             field: None,
             results: vec![],
             start_folder: None,
+            spotlight: false,
             open_folders: Default::default(),
             pin_drag: None,
             clips: vec![],

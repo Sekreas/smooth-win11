@@ -5,6 +5,9 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.7.15
 
+### Nové
+- Alt+mezerník otevře samostatné vyhledávací pole uprostřed obrazovky místo menu Start. Tabulátor nebo šipka doprava doplní nabízený název.
+
 ### Změněné
 - Baterie v rychlém nastavení nemají rámeček, ukáže se jen po najetí myší a je zarovnaný s ostatními dlaždicemi.
 
