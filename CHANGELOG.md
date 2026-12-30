@@ -7,8 +7,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Nové
 
-- Stažené soubory na liště: tlačítko za aplikacemi ukáže posledních 20 stažených souborů a kliknutím je otevře. Vypnout jde v Nastavení → Aplikace.
-- Baterie myší LAMZU a sluchátek Audeze Maxwell, i když jsou připojené přes vlastní přijímač. Kroužky na liště zapneš volbou „Baterie zařízení“ v Nastavení.
+- Stažené soubory na liště: tlačítko za aplikacemi ukáže posledních 20 stažených souborů a kliknutím je otevře. Vypnout jde v Nastavení → Aplikace a okna.
+- Baterie myší LAMZU a sluchátek Audeze Maxwell, i když jsou připojené přes vlastní přijímač. Kroužky na liště zapneš v Nastavení → Ostrůvky → Baterie zařízení.
 
 ## 0.7.3
 
