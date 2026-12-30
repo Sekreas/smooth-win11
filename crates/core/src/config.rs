@@ -507,6 +507,8 @@ pub struct Bar {
     pub round_icons: bool,
     /// Behind the apps.
     pub recycle_bin: bool,
+    /// What was downloaded lately, also behind them.
+    pub downloads: bool,
     pub middle_click_closes: bool,
     pub several: Several,
     pub wheel: Wheel,
@@ -853,7 +855,7 @@ pub struct Status {
     pub calendar: bool,
     pub hidden: Vec<Symbol>,
     pub battery_percent: Percentage,
-    /// A ring for the battery of each Bluetooth device that is connected.
+    /// A ring for the battery of each device that is connected without a cable.
     pub devices: bool,
     pub keyboard: Shows,
     /// The pill names the new language when it changes.
@@ -1151,6 +1153,7 @@ impl Default for Bar {
             hop: true,
             round_icons: false,
             recycle_bin: false,
+            downloads: true,
             middle_click_closes: false,
             several: Several::Next,
             wheel: Wheel::Nothing,

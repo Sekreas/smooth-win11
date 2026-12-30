@@ -1758,7 +1758,16 @@ impl App {
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
-            Msg::Downloaded(d) => self.downloaded(d),
+            Msg::Downloaded(d) => {
+                if self.panel() == Some(&What::Downloads) {
+                    jobs::downloads(&self.link);
+                }
+                self.downloaded(d)
+            }
+            Msg::Downloads(v) => {
+                st.downloads = v;
+                self.dirty |= topic::VIEW;
+            }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Unheard(id) => {
@@ -2732,7 +2741,7 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Notices | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
-            What::Windows(_) => Island::Apps,
+            What::Windows(_) | What::Downloads => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -2872,6 +2881,7 @@ impl App {
                 }
             }
             What::Notices => self.st.unfolded = None,
+            What::Downloads => jobs::downloads(&self.link),
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),

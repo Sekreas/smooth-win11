@@ -2,7 +2,7 @@
 
 const UNFINISHED: [&str; 7] = [".crdownload", ".part", ".partial", ".opdownload", ".download", ".!ut", ".!qb"];
 
-fn unfinished(name: &str) -> bool {
+pub fn unfinished(name: &str) -> bool {
     let name = name.to_lowercase();
     UNFINISHED.iter().any(|e| name.ends_with(e)) || name.ends_with(".tmp")
 }

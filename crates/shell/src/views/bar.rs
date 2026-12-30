@@ -1180,6 +1180,19 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(cell(r, edge, LIT_W, LIT_H), tr("More apps"), LIT, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
+    if st.cfg.bar.downloads {
+        f.add(SLOT, |ui, r| {
+            use super::downloads::FOLDER;
+            match st.icon(FOLDER) {
+                Some(b) => ui.out.sprites.push(Sprite { key: FOLDER.into(), r: place(r, icon, edge), draw: Drawn::Icon(b, 1.0), badge: None, magnify: true }),
+                None => ui.p.icon(g::DOWNLOAD, r, 18.0, c.dim),
+            }
+            let s = ui.spot(cell(r, edge, LIT_W, LIT_H), tr("Downloads"), LIT, Act::Toggle(What::Downloads));
+            s.alt = Act::Url(FOLDER.into());
+            s.pic = Some(FOLDER.into());
+            s.tip = st.cfg.bar.labels.then(|| tr("Downloads").into());
+        });
+    }
     if st.cfg.bar.recycle_bin {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::DELETE, r, 18.0, c.dim);
