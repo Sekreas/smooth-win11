@@ -590,7 +590,13 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let back = mine(&shown.back);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let card = self.card(st).map(|c| Panel { what: What::Note, monitor: self.m.id, from: layout::corner(st, self.ctx, c, views::size(st, &sh, self.ctx, &What::Note)) });
+        let card = self.card(st).map(|c| {
+            let size = views::size(st, &sh, self.ctx, &What::Note);
+            // A download is told where the others are.
+            let button = self.downloads().filter(|_| st.toast.as_ref().is_some_and(|t| matches!(t.to, To::File(_))));
+            let from = button.map_or_else(|| layout::corner(st, self.ctx, c, size), |b| layout::above(st, self.ctx, b, size, 14.0));
+            Panel { what: What::Note, monitor: self.m.id, from }
+        });
         // On a screen where its island is left out, a panel floats.
         let owner = |w: &What| grows_from(st, w).filter(|o| st.islands_on(self.m.id).any(|i| i == *o));
         let grown = panel.as_ref().and_then(|p| Some((owner(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
@@ -875,6 +881,12 @@ impl Overlay {
         st.card(self.m.id).filter(|_| !self.kept_off || st.cfg.alerts.over_full)
     }
 
+    /// The button with the latest downloads, while it can be seen.
+    fn downloads(&self) -> Option<Rect> {
+        let s = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.side.shows(Island::Apps))?;
+        let spot = s.page.out.spots.iter().find(|p| matches!(p.act, Act::Toggle(What::Downloads)))?;
+        Some(spot.r.offset(s.rect.x, s.rect.y))
+    }
     /// The picture of a carried window, if any of it is on this screen.
     fn carried(&self, c: &Cargo) -> Option<Rect> {
         let (x, y) = self.point(c.at.0 - self.m.x, c.at.1 - self.m.y);

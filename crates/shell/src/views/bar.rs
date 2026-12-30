@@ -723,7 +723,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             f.gap(if matches!(shown[n - 1], Symbol::Microphone | Symbol::Camera) { 7.0 } else { 8.0 });
                         }
                         match (s, &st.battery) {
-                            (Symbol::Microphone, _) => f.icon(g::MIC, 13.0, c.warn),
+                            (Symbol::Microphone, _) => f.icon(g::MIC, 13.0, c.hears),
                             (Symbol::Camera, _) => f.icon(g::CAMERA, 13.0, c.good),
                             // Wi-Fi can stay on in airplane mode, and then nothing else would tell.
                             (Symbol::Network, _) if st.net.flight => f.icon(g::AIRPLANE, 15.0, c.text),

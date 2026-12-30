@@ -58,6 +58,23 @@ fn changes(b: &[u8]) -> Vec<(FILE_ACTION, String)> {
     out
 }
 
+/// How large a file is once all of it is there. Some browsers give it its name while they still write to it.
+fn whole(path: &std::path::Path) -> Option<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut last = None;
+    for _ in 0..1200 {
+        let now = path.metadata().ok()?.len();
+        // Nobody else may be writing to it.
+        let done = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0 | FILE_SHARE_DELETE.0).open(path).is_ok();
+        if done && last == Some(now) {
+            return Some(now);
+        }
+        last = Some(now);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    last
+}
+
 /// Which watch is the present one. Those before it end with the next change they hear of.
 static WATCH: AtomicU32 = AtomicU32::new(0);
 pub fn stop() {
@@ -85,9 +102,12 @@ pub fn watch(post: Post<Download>) {
                     FILE_ACTION_RENAMED_OLD_NAME => from = name,
                     FILE_ACTION_RENAMED_NEW_NAME if complete(&std::mem::take(&mut from), &name) => {
                         let path = dir.join(name);
-                        if let Ok(m) = path.metadata() {
-                            post(Download { path: path.to_string_lossy().into_owned(), bytes: m.len() });
-                        }
+                        let post = post.clone();
+                        crate::util::thread("download", move || {
+                            if let Some(bytes) = whole(&path) {
+                                post(Download { path: path.to_string_lossy().into_owned(), bytes });
+                            }
+                        });
                     }
                     _ => {}
                 }

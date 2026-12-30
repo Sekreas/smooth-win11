@@ -1771,7 +1771,8 @@ impl App {
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => {
                 if self.panel() == Some(&What::Downloads) {
-                    jobs::downloads(&self.link);
+                    // It appears in the list.
+                    return jobs::downloads(&self.link);
                 }
                 self.downloaded(d)
             }
