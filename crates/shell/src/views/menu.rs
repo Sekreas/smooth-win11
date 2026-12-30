@@ -290,6 +290,10 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.push(line(Bar::ALL_DRIVES.into(), tr("All together"), all));
             v
         }
+        Menu::Folder(path) => {
+            let p = path.clone();
+            vec![i(g::FOLDER, tr("Open"), Act::Url(path.clone())), i(g::UNPIN, tr("Unpin from the bar"), Act::Set(std::rc::Rc::new(move |c| c.bar.folders.retain(|f| *f != p))))]
+        }
         Menu::RecycleBin => {
             vec![i(g::FOLDER, tr("Open"), Act::Url(super::bar::BIN.into())), None, bad(g::DELETE, tr("Empty Recycle Bin"), Act::EmptyRecycleBin)]
         }

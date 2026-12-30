@@ -328,7 +328,11 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(Timer::new(s, false)),
-            Act::Focus => self.timer(Timer::new(self.st.cfg.home.focus_minutes * 60, true)),
+            Act::Focus => {
+                self.hush_music();
+                self.timer(Timer::new(self.st.cfg.home.focus_minutes * 60, true))
+            }
+            Act::AddFolder => jobs::choose_folder(&self.link),
             Act::Stopwatch => self.timer(Timer::up(Duration::ZERO)),
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
@@ -342,6 +346,7 @@ impl App {
             }
             Act::TimerStop => {
                 self.st.timer = None;
+                self.music_again();
                 self.timer_changed();
             }
 

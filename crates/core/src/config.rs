@@ -420,6 +420,8 @@ pub struct General {
     pub clips_key: bool,
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
+    /// Space shows what is chosen in Explorer.
+    pub look_key: bool,
     pub clock: Clock,
     pub week: Week,
     /// What months, days and years are counted by.
@@ -509,6 +511,8 @@ pub struct Bar {
     pub recycle_bin: bool,
     /// What was downloaded lately, also behind them.
     pub downloads: bool,
+    /// More folders like that.
+    pub folders: Vec<String>,
     pub middle_click_closes: bool,
     pub several: Several,
     pub wheel: Wheel,
@@ -951,6 +955,8 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// The music stops while one focuses, and goes on afterwards.
+    pub focus_pauses: bool,
     /// The break that starts by itself afterwards; 0 for none.
     pub break_minutes: i64,
     /// Minutes on the two buttons for a timer.
@@ -1098,6 +1104,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             search_key: true,
+            look_key: true,
             clock: Clock::Auto,
             week: Week::Auto,
             calendar: Calendar::Gregorian,
@@ -1154,6 +1161,7 @@ impl Default for Bar {
             round_icons: false,
             recycle_bin: false,
             downloads: true,
+            folders: vec![],
             middle_click_closes: false,
             several: Several::Next,
             wheel: Wheel::Nothing,
@@ -1226,6 +1234,7 @@ impl Default for Home {
             notifications: true,
             calendar: true,
             focus_minutes: 25,
+            focus_pauses: true,
             break_minutes: 0,
             timers: [5, 15],
             remind_minutes: 0,
@@ -1410,6 +1419,7 @@ impl Config {
         }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
+        self.bar.folders.truncate(5);
         self.bar.repair();
         let mut seen = std::collections::HashSet::new();
         self.quick.tiles.retain(|t| seen.insert(*t));

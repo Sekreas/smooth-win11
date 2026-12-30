@@ -315,7 +315,7 @@ pub fn steam() -> Vec<App> {
 
 fn item(id: &str) -> Result<IShellItem> {
     unsafe {
-        let direct = id.contains(":\\") || id.starts_with("\\\\") || id.starts_with("::");
+        let direct = id.contains(":\\") || id.starts_with("\\\\") || id.starts_with("::") || id.starts_with("shell:");
         let p = if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") };
         let listed = SHCreateItemFromParsingName(&HSTRING::from(p), None);
         listed.or_else(|e| if id == EXPLORER { SHCreateItemFromParsingName(&HSTRING::from(crate::util::explorer()), None) } else { Err(e) })
@@ -374,10 +374,26 @@ fn bare(id: &str, px: i32, light: bool) -> Option<Pixels> {
     })
 }
 
+/// The icon of a website that was installed as an app. Windows often has only a blank page for it, and the browser keeps the
+/// real one in a folder with the number of the app.
+pub fn web_icon(id: &str) -> Option<Pixels> {
+    let (_, short) = id.split_once("._crx_")?;
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    let folders = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.is_dir());
+    let users = [r"BraveSoftware\Brave-Browser", r"Google\Chrome", r"Microsoft\Edge", r"Vivaldi", r"Chromium"].map(|b| local.join(b).join("User Data"));
+    let apps = users.into_iter().flat_map(folders).flat_map(|profile| folders(profile.join("Web Applications")));
+    let own = apps.into_iter().find(|p| p.file_name().and_then(|n| n.to_str()?.strip_prefix("_crx_")).is_some_and(|whole| smooth_core::tasks::same_web_app(whole, short)))?;
+    let icons = std::fs::read_dir(own).ok()?.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ico")));
+    icons.into_iter().find_map(|p| image::load(&p.to_string_lossy(), 256).ok())
+}
+
 /// The icon of an app id or of any file. `px` is the wanted size in pixels, `light` what it is to be seen on.
 pub fn icon(id: &str, px: i32, light: bool) -> Option<Pixels> {
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
+    }
+    if let Some(p) = web_icon(id) {
+        return Some(image::trim(p));
     }
     if let Some(p) = bare(id, px, light) {
         return Some(image::trim(p));

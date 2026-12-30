@@ -24,10 +24,10 @@ pub struct Entry {
     /// Since when it is there, in seconds since 1970.
     pub when: i64,
 }
-/// What came last, the newest first.
-pub fn latest(max: usize) -> Vec<Entry> {
+/// What came last into a folder, the newest first. `None`: the one for downloads.
+pub fn latest(folder: Option<&str>, max: usize) -> Vec<Entry> {
     use std::os::windows::fs::MetadataExt;
-    let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads) else { return vec![] };
+    let Some(dir) = folder.map(PathBuf::from).or_else(|| crate::apps::known_dir(&FOLDERID_Downloads)) else { return vec![] };
     let one = |f: std::fs::DirEntry| {
         let (m, name) = (f.metadata().ok()?, f.file_name().to_string_lossy().into_owned());
         if m.file_attributes() & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0 || unfinished(&name) {

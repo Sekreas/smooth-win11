@@ -103,7 +103,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
             layout::above(st, ctx, edge.place(screen, middle), s, 10.0)
         }
-        w if in_the_middle(w) => layout::middle(ctx, s),
+        w if in_the_middle(w) || *w == What::Look => layout::middle(ctx, s),
         w if centred(st, w) => views::start::middle(st, ctx, s),
         What::StartFolder(_) => p.from.center(s.0, s.1),
         What::Note => p.from,
@@ -884,7 +884,7 @@ impl Overlay {
     /// The button with the latest downloads, while it can be seen.
     fn downloads(&self) -> Option<Rect> {
         let s = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.side.shows(Island::Apps))?;
-        let spot = s.page.out.spots.iter().find(|p| matches!(p.act, Act::Toggle(What::Downloads)))?;
+        let spot = s.page.out.spots.iter().find(|p| matches!(&p.act, Act::Toggle(What::Folder(f)) if f == views::downloads::FOLDER))?;
         Some(spot.r.offset(s.rect.x, s.rect.y))
     }
     /// The picture of a carried window, if any of it is on this screen.

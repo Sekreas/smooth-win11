@@ -407,8 +407,23 @@ pub fn pinned_as<'a>(app: &'a str, pins: &'a [String], shortcuts: &[Shortcut]) -
     files.next().filter(|f| files.all(|o| o == *f)).map_or(app, |f| f)
 }
 
+/// Whether that is the number of a website installed as an app, or what is left of it in the id Windows knows: where that got too
+/// long, browsers leave out something in the middle.
+pub fn same_web_app(whole: &str, short: &str) -> bool {
+    let short = short.split('.').next().unwrap_or_default();
+    whole == short
+        || short.len() >= 16 && short.len() < whole.len() && whole.is_ascii() && short.is_ascii() && (4..=short.len() - 4).any(|i| whole.starts_with(&short[..i]) && whole.ends_with(&short[i..]))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_web_app_is_known_by_what_is_left_of_its_number() {
+        use super::same_web_app;
+        let whole = "abcdefghijklmnopabcdefghijklmnop";
+        assert!(same_web_app(whole, whole) && same_web_app(whole, "abcdefghijghijklmnop") && same_web_app(whole, "abcdefghijghijklmnop.Default"));
+        assert!(!same_web_app(whole, "abcdefghijghijklmnoo") && !same_web_app(whole, "abcd") && !same_web_app(whole, ""));
+    }
     use super::*;
 
     #[test]

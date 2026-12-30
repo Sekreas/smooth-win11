@@ -471,6 +471,14 @@ pub fn tr(en: &'static str) -> &'static str {
 pub fn english(shown: &str) -> Option<&'static str> {
     current().texts().one.iter().find(|(_, t)| **t == shown).map(|(en, _)| *en)
 }
+/// A text of this copy of Smooth alone, which the lists for the languages do not have.
+pub fn ours(en: &'static str, cs: &'static str) -> &'static str {
+    if LOCALES[LANGUAGE.load(Ordering::Relaxed)].code == "cs" {
+        cs
+    } else {
+        en
+    }
+}
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {
     LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))

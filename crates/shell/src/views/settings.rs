@@ -6,7 +6,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
-use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
+use smooth_core::i18n::{capital, english, ours, percent, plural, tr, weekday_alone};
 use smooth_core::release::Version;
 use smooth_core::search::mentions;
 use smooth_core::stash::Stash;
@@ -442,6 +442,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.notifications",
             "home.calendar",
             "home.focus_minutes",
+            "home.focus_pauses",
             "home.break_minutes",
             "home.timers",
             "home.remind_minutes",
@@ -480,7 +481,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.shots",
             "alerts.downloads",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
+        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.look_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -927,6 +928,18 @@ fn apps(l: &mut List) {
     let n = cfg.bar.recent;
     l.amount(tr("Recently used apps"), &n.to_string(), n as f32 / Bar::RECENT_MAX as f32, Slide::Recent);
     l.toggle(tr("Downloads"), "", cfg.bar.downloads, |c| c.bar.downloads ^= true);
+    for f in &cfg.bar.folders {
+        let k = f.clone();
+        l.button(&super::downloads::name(f), f, tr("Remove"), Act::Set(Rc::new(move |c| c.bar.folders.retain(|x| *x != k))));
+    }
+    if cfg.bar.folders.len() < 5 {
+        l.button(
+            ours("More folders", "Další složky"),
+            ours("Each gets a button behind the apps, with what is newest in it", "Každá dostane tlačítko za aplikacemi a ukáže, co je v ní nejnovější"),
+            tr("Choose"),
+            Act::AddFolder,
+        );
+    }
     l.toggle(tr("Recycle Bin"), tr("Behind the apps, to drop files on"), cfg.bar.recycle_bin, |c| c.bar.recycle_bin ^= true);
     l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
     l.toggle(tr("What apps offer in their menu"), tr("Recent folders and the like, on a right click"), cfg.bar.jumps, |c| c.bar.jumps ^= true);
@@ -997,6 +1010,9 @@ fn home(l: &mut List) {
     l.toggle(tr("Ring when the time is up"), "", cfg.home.ring, |c| c.home.ring ^= true);
     l.pick(tr("Quick timers"), tr("Minutes"), picks!(cfg.home.timers, home.timers; "3 · 10" => [3, 10], "5 · 15" => [5, 15], "10 · 30" => [10, 30], "20 · 60" => [20, 60]));
     l.pick(tr("Focus"), tr("Minutes"), picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+    l.toggle(ours("Pause the music while focusing", "Při soustředění pozastavit hudbu"), ours("It goes on afterwards", "Potom zase pokračuje"), cfg.home.focus_pauses, |c| {
+        c.home.focus_pauses ^= true
+    });
     l.pick(tr("Break after focus"), tr("Starts by itself"), picks!(cfg.home.break_minutes, home.break_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15));
     l.section(tr("Calendar"));
     l.pick(tr("Remind before events"), tr("Minutes"), picks!(cfg.home.remind_minutes, home.remind_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
@@ -1168,6 +1184,9 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
     }
+    l.toggle(ours("Space in Explorer", "Mezerník v Průzkumníku"), ours("Shows the chosen file without opening it", "Ukáže vybraný soubor, aniž by ho otevřel"), cfg.general.look_key, |c| {
+        c.general.look_key ^= true
+    });
     l.section(tr("All shortcuts"));
     for (k, t) in [
         ("Win", tr("Start and search")),
@@ -1442,6 +1461,7 @@ mod tests {
             "general.welcomed",
             "games.exes",
             "bar.pins",
+            "bar.folders",
             "bar.start_pins",
             "bar.hidden_apps",
             "bar.always_show",

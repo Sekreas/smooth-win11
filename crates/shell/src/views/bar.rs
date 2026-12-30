@@ -1182,17 +1182,18 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(cell(r, edge, LIT_W, LIT_H), tr("More apps"), LIT, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
-    if st.cfg.bar.downloads {
+    use super::downloads::{name, FOLDER};
+    for folder in st.cfg.bar.downloads.then_some(FOLDER).into_iter().chain(st.cfg.bar.folders.iter().map(String::as_str)) {
         f.add(SLOT, |ui, r| {
-            use super::downloads::FOLDER;
-            match st.icon(FOLDER) {
-                Some(b) => ui.out.sprites.push(Sprite { key: FOLDER.into(), r: place(r, icon, edge), draw: Drawn::Icon(b, 1.0), badge: None, magnify: true }),
-                None => ui.p.icon(g::DOWNLOAD, r, 18.0, c.dim),
+            match st.icon(folder) {
+                Some(b) => ui.out.sprites.push(Sprite { key: folder.into(), r: place(r, icon, edge), draw: Drawn::Icon(b, 1.0), badge: None, magnify: true }),
+                None => ui.p.icon(if folder == FOLDER { g::DOWNLOAD } else { g::FOLDER }, r, 18.0, c.dim),
             }
-            let s = ui.spot(cell(r, edge, LIT_W, LIT_H), tr("Downloads"), LIT, Act::Toggle(What::Downloads));
-            s.alt = Act::Url(FOLDER.into());
-            s.pic = Some(FOLDER.into());
-            s.tip = st.cfg.bar.labels.then(|| tr("Downloads").into());
+            let name = name(folder);
+            let s = ui.spot(cell(r, edge, LIT_W, LIT_H), &name, LIT, Act::Toggle(What::Folder(folder.into())));
+            s.alt = if folder == FOLDER { Act::Url(FOLDER.into()) } else { Act::Open(What::Menu(Menu::Folder(folder.into()))) };
+            s.pic = Some(folder.into());
+            s.tip = st.cfg.bar.labels.then_some(name);
         });
     }
     if st.cfg.bar.recycle_bin {

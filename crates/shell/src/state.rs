@@ -38,8 +38,10 @@ pub enum What {
     Calendar,
     /// The notifications, for the bell.
     Notices,
-    /// The latest downloads, for their button behind the apps.
-    Downloads,
+    /// What is newest in a folder, for its button behind the apps.
+    Folder(String),
+    /// A file that is chosen in Explorer.
+    Look,
     Start,
     StartFolder(u32),
     Code,
@@ -116,6 +118,8 @@ pub enum Menu {
     /// The graphics cards.
     Card,
     RecycleBin,
+    /// A folder on the bar.
+    Folder(String),
     /// The question before a page of the settings starts over, or with About all of them.
     Reset(Page),
     /// How much of the limits is on the bar.
@@ -291,6 +295,8 @@ pub enum Act {
     CloseDesktop,
     TaskView,
     EmptyRecycleBin,
+    /// Choose one more for the bar.
+    AddFolder,
     /// Say nothing more about that app, or only not when it flashes; or do it again.
     Hush(String, bool),
     /// Let go of the drive with that number, so that it can be pulled out.
@@ -750,7 +756,9 @@ pub struct State {
     pub desks: os::desks::Desks,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
-    pub downloads: Vec<smooth_platform::downloads::Entry>,
+    /// The folder that was read last, and what is in it.
+    pub listed: (String, Vec<smooth_platform::downloads::Entry>),
+    pub looked: Option<os::look::Look>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -956,7 +964,8 @@ impl State {
             desks: Default::default(),
             wallpapers: vec![],
             recent: vec![],
-            downloads: vec![],
+            listed: Default::default(),
+            looked: None,
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),

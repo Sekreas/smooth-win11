@@ -3,6 +3,20 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.8
+
+### Nové
+- Mezerník v Průzkumníku a na ploše ukáže vybraný soubor, aniž by ho otevřel: obrázky, texty a u ostatních náhled z Windows nebo ikonu. Mezerník nebo Esc náhled zavře. Vypíná se v Nastavení → Zkratky.
+- Až pět vlastních složek na liště, vedle Stažených souborů. Přidávají se v Nastavení → Aplikace a okna.
+- Upozornění, že limit AI při současném tempu dojde do hodiny. Přijde jednou za období, vedle dosavadního upozornění na 90 %.
+- Soustředění pozastaví hudbu a po skončení ji zase pustí. Vypíná se v Nastavení → Domovský panel.
+
+### Změněné
+- Tlačítko Stažené soubory má ikonu z Windows.
+
+### Opravené
+- Weby nainstalované jako aplikace z Brave, Chromu nebo Edge ukazují svou ikonu místo prázdného listu.
+
 ## 0.7.7
 
 ### Změněné
