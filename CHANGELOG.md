@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.18
+
+### Změněné
+- Tlačítka přehrávání pod náhledem okna jsou malá a bez kruhu, jako ve Windows.
+
 ## 0.7.17
 
 ### Změněné

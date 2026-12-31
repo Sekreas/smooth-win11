@@ -14,7 +14,9 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
-const TRANSPORT: f32 = 44.0;
+const TRANSPORT: f32 = 30.0;
+/// One of them.
+const KEY: f32 = 28.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -721,10 +723,17 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let mut area = ui.p.area();
     // Of several windows nobody could tell which one the keys are about.
     if let Some(p) = preview_player(st, id).filter(|_| list.len() <= 1) {
-        let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
-        let cmd = |b| Cmd::Preview(p.key, b);
-        let toggle = if p.playing { Button::Pause } else { Button::Play };
-        super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
+        // Small and plain, as Windows has them there.
+        let keys = area.cut_bottom(TRANSPORT).offset(0.0, 4.0 - AROUND).center(3.0 * KEY + 2.0 * 4.0, KEY);
+        let play = if p.playing { (g::PAUSE, tr("Pause"), Button::Pause) } else { (g::PLAY, tr("Play"), Button::Play) };
+        let all = [(p.can_prev, (g::PREV, tr("Previous"), Button::Previous)), (p.can_play_pause, play), (p.can_next, (g::NEXT, tr("Next"), Button::Next))];
+        for (i, (can, (glyph, label, button))) in all.into_iter().enumerate() {
+            if can {
+                // They point along the song, so they stay in their order.
+                let r = ui.fixed(rect(keys.x + i as f32 * (KEY + 4.0), keys.y, KEY, KEY), keys);
+                ui.icon_button(r, glyph, label, Act::Media(Cmd::Preview(p.key, button)));
+            }
+        }
     }
     let (rows, _) = preview_rows(st, ui.ctx, &list);
     let step = ((area.h - 2.0 * AROUND + BETWEEN) / rows.len() as f32).min(ROW + BETWEEN);
