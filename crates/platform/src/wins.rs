@@ -789,7 +789,8 @@ pub fn fit_maximised(h: isize, edge: Edge, screen: RECT, free: RECT, at_bar: boo
             Edge::Left => all.left += by,
             Edge::Right => all.right += by,
         }
-        let _ = SetWindowPos(w, None, all.left, all.top, all.right - all.left, all.bottom - all.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        // Browsers turn down another size while they are maximised, if they are asked first.
+        let _ = SetWindowPos(w, None, all.left, all.top, all.right - all.left, all.bottom - all.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS);
         true
     }
 }
