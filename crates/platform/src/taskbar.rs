@@ -409,6 +409,8 @@ pub fn watch_buttons(post: crate::Post<Buttons>) -> std::sync::mpsc::Receiver<Bu
                     ids.push(b.0.clone());
                 }
             }
+            // To see what programs say of their badges, if one is not right.
+            let words: String = all.iter().filter(|b| !b.1.trim().is_empty()).map(|(id, says)| format!("{id}\t{says}\n")).collect();
             let mut now: crate::badges::Numbers = all
                 .into_iter()
                 .filter_map(|(id, says)| {
@@ -419,12 +421,16 @@ pub fn watch_buttons(post: crate::Post<Buttons>) -> std::sync::mpsc::Receiver<Bu
             let web = WEB.lock().unwrap().clone();
             for (h, id) in web {
                 if let Some(n) = smooth_core::toast::unread_in_title(&crate::wins::title(h)) {
-                    now.entry(id).or_insert(n);
+                    let text = now.entry(id).or_default();
+                    if text.is_empty() {
+                        *text = n;
+                    }
                 }
             }
             if last.as_ref() == Some(&now) {
                 continue;
             }
+            let _ = std::fs::write(data_dir().join("taskbar-badges.txt"), words);
             let first = last.replace(now.clone()).is_none();
             let news = (ids, now);
             match first.then(|| tx.send(news.clone())) {

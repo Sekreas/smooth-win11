@@ -1517,10 +1517,15 @@ impl State {
         // Slack is known without having said anything yet.
         let own = self.tints.get(&t.id).copied().or_else(|| t.id.to_lowercase().ends_with(".slack").then_some(0xe01e5a));
         // A web app paints a mere dot where its title has the number.
-        let web = self.worn.get(&t.id.to_lowercase()).filter(|_| t.id.contains("._crx_"));
+        let web = self.worn.get(&t.id.to_lowercase()).filter(|n| !n.is_empty() && t.id.contains("._crx_"));
         let picture = picture.filter(|_| web.is_none());
         let own = own.or_else(|| web.filter(|_| self.wins.iter().any(|w| t.windows.contains(&w.hwnd) && w.title.contains("Slack"))).map(|_| 0xe01e5a));
-        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(|n| Badge::Number(n, own)))
+        // Some only say that there is something, and not how much. Then what has come since tells more than a dot.
+        let said = || match number(&t.id).or_else(of_window) {
+            Some(n) if n.is_empty() => self.waiting(t).or(Some(n)),
+            n => n.or_else(|| self.waiting(t)),
+        };
+        picture.map(Badge::Picture).or_else(|| said().map(|n| Badge::Number(n, own)))
     }
     /// How many notifications of an open app came since it was last in front. A program tells its badge only when that changes,
     /// so of one from before we started nobody else knows.
@@ -2008,6 +2013,11 @@ pub mod tests {
         assert!(st.badge(&slack) == Some(Badge::Number("1".into(), Some(0xe01e5a))), "it looks like the one Slack paints");
         st.worn = [(slack.id.clone(), "8".into())].into();
         assert!(st.badge(&slack) == Some(Badge::Number("8".into(), Some(0xe01e5a))), "the taskbar of Windows knows better");
+        st.worn = [("chat".into(), String::new())].into();
+        assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into(), Some(0x3366cc))), "not just a dot");
+        st.seen.insert("chat".into(), 1000);
+        assert!(st.badge(&task(&[7])) == Some(Badge::Number(String::new(), Some(0x3366cc))), "nothing has come, but there is something");
+        st.worn.clear();
         st.active = 7;
         assert!(st.badge(&task(&[7])).is_none(), "it is in front");
     }
