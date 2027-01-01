@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.30
+
+### Změněné
+- „Půlky oken“: dokud je otevřené nějaké okno na půlku, lišta zůstane vidět a nad ní končí i maximalizovaná okna, takže jim nic nezakryje. Při přepínání se velikost oken nemění. Bez půlek má maximalizované okno celou obrazovku jako dřív.
+
 ## 0.7.29
 
 ### Opravené

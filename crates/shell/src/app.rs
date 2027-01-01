@@ -436,6 +436,8 @@ pub struct App {
     pub arranged: bool,
     /// Windows that were asked to end at the bar, and where they were then.
     shortened: HashMap<isize, (i32, i32, i32, i32)>,
+    /// Maximised windows that end at the bar for now.
+    narrowed: std::collections::HashSet<isize>,
     /// All that ever were.
     cut: std::collections::HashSet<isize>,
     pub tray_click: Option<(usize, Instant)>,
@@ -638,6 +640,7 @@ impl App {
             placed,
             arranged,
             shortened: HashMap::new(),
+            narrowed: Default::default(),
             tray_click: None,
             tray_hover: Default::default(),
             starting: vec![],
@@ -2713,7 +2716,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
         }
-        self.shorten(&behind);
+        self.shorten(&behind, &shared_out);
         let front_is_game = !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
@@ -2762,9 +2765,21 @@ impl App {
     }
     /// Windows that share the screen end at the bar. No room is reserved for that: whenever it came or went, Windows would
     /// make all maximised windows smaller or larger, and they would stand still for a moment.
-    fn shorten(&mut self, behind: &[isize]) {
+    /// `shared`: the screens that have such windows, whatever is in front there.
+    fn shorten(&mut self, behind: &[isize], shared: &[isize]) {
         let c = &self.st.cfg;
         let ours = c.bar.backing == Backing::Halves && c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
+        // The last of them is gone: a maximised window has all of the screen again.
+        let mut narrowed = std::mem::take(&mut self.narrowed);
+        narrowed.retain(|h| {
+            let Some(s) = self.screens.iter().find(|s| s.m.id == wins::monitor_of(*h)) else { return false };
+            let stays = ours && shared.contains(&s.m.id) && self.st.hide_on(s.m.id) == Hide::Covered;
+            if !stays {
+                wins::fit_maximised(*h, s.edge, s.whole_rect(), s.free(&self.st), false);
+            }
+            stays && wins::exists(*h)
+        });
+        self.narrowed = narrowed;
         if !ours || !self.screens.iter().any(|s| s.filled) {
             self.shortened.clear();
             return;
@@ -2777,6 +2792,10 @@ impl App {
         let mut asked = HashMap::new();
         for s in self.screens.iter().filter(|s| s.filled && self.st.hide_on(s.m.id) != Hide::Always) {
             for w in in_sight(&self.st.wins, behind).filter(|w| w.monitor == s.m.id) {
+                // One that is full screen is none of our business, and where there always is a bar Windows does it.
+                if self.st.hide_on(s.m.id) == Hide::Covered && wins::fit_maximised(w.hwnd, s.edge, s.whole_rect(), s.free(&self.st), true) {
+                    self.narrowed.insert(w.hwnd);
+                }
                 let was = self.shortened.get(&w.hwnd).copied();
                 // One that cannot get smaller is asked once.
                 asked.extend(wins::end_at_bar(w.hwnd, s.edge, s.whole_rect(), s.free(&self.st), was).map(|r| (w.hwnd, r)));
