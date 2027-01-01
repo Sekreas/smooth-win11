@@ -1081,6 +1081,8 @@ impl App {
                 // Several moves can come before the icons are painted anew, and they are not to undo each other.
                 if (a < b) == (from < to) {
                     move_item(&mut self.st.order, a, b);
+                    // The order of the pins is in the settings.
+                    self.arranged |= [from, to].iter().any(|i| !self.st.pins().contains(&centres[*i].0));
                     self.windows();
                 }
             }

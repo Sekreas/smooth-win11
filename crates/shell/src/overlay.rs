@@ -483,6 +483,13 @@ impl Overlay {
         let r = strip_rect(&self.m, self.edge, ((st.cfg.bar.distance + views::bar::PILL_H) * self.scale).round() as i32);
         (r.left, r.top, r.right, r.bottom)
     }
+    /// The monitor, and what the bar leaves of it.
+    pub fn whole_rect(&self) -> RECT {
+        strip_rect(&self.m, Edge::Bottom, self.m.h)
+    }
+    pub fn free(&self, st: &State) -> RECT {
+        smooth_platform::taskbar::beside_strip(&self.m, self.edge, (layout::strip(st) * self.scale).round() as i32)
+    }
     pub fn forget_strip(&mut self) {
         self.strip = None;
         self.strip_tries = 0;

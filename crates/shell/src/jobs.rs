@@ -99,6 +99,8 @@ pub enum Msg {
     Apps(Vec<os::apps::App>),
     /// Installed apps changed on this computer.
     AppsChanged,
+    /// The apps on the taskbar of Windows, from left to right.
+    Buttons(Vec<String>),
     /// Something was written in our own folder, by us or by somebody else.
     DataChanged,
     /// What is pinned to the Windows taskbar.

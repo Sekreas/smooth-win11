@@ -706,8 +706,8 @@ fn bar(l: &mut List) {
     );
     if cfg.bar.backing == Backing::Halves {
         l.note(ours(
-            "With a window on a half of the screen the strip is there, and the bar stays even if it hides when in the way. With a maximised window it does what \u{201c}Hide by itself\u{201d} says.",
-            "Když je okno přes půlku obrazovky, ukáže se celý pás a lišta se neschová, ani když se jinak skrývá při překážení. Při maximalizovaném okně platí nastavení skrývání.",
+            "With a window on a half of the screen the strip is there, and the windows end at the bar, even if it hides when in the way. With a maximised window it does what \u{201c}Hide by itself\u{201d} says.",
+            "Když je okno přes půlku obrazovky, ukáže se celý pás, lišta se neschová a okna končí nad ní, i když se jinak skrývá při překážení. Při maximalizovaném okně platí nastavení skrývání.",
         ));
     }
     l.toggle(tr("Lock the layout"), "", cfg.bar.locked, |c| c.bar.locked ^= true);
