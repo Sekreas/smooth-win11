@@ -178,6 +178,7 @@ const HABITS: &str = "habits.json";
 const SEEN: &str = "seen.json";
 const BADGES: &str = "badges.json";
 const TINTS: &str = "badge-colours.json";
+const ORDER: &str = "order.json";
 /// When we ended, and the badges at that time: window, its process, width, height and picture.
 type KeptBadges = (i64, Vec<(isize, u32, u32, u32, Vec<u8>)>);
 
@@ -190,6 +191,12 @@ fn kept_badges() -> tray::Badges {
     let fresh = (0..=180).contains(&(util::now() - at));
     let sound = |b: &(isize, u32, u32, u32, Vec<u8>)| b.4.len() == b.2 as usize * b.3 as usize * 4 && wins::exists(b.0) && wins::pid(util::hwnd(b.0)) == b.1;
     all.into_iter().filter(|b| fresh && sound(b)).map(|(window, _, w, h, bgra)| (window, os::image::Pixels { w, h, bgra }.into())).collect()
+}
+
+/// The windows in the order of their icons when we ended, as far as they are still there.
+fn kept_order() -> Vec<isize> {
+    let all: Vec<(isize, u32)> = store::load(&file(ORDER));
+    all.into_iter().filter(|(h, p)| wins::exists(*h) && wins::pid(util::hwnd(*h)) == *p).map(|w| w.0).collect()
 }
 
 /// Where the agents of a program come from.
@@ -487,6 +494,7 @@ impl App {
         st.habits = store::load(&file(HABITS));
         st.seen = store::load(&file(SEEN));
         st.tints = store::load(&file(TINTS));
+        st.opened = kept_order();
         // What came before there was such a list is old news.
         st.seen.entry(String::new()).or_insert_with(util::now);
         st.contrast = util::contrast();
@@ -2408,7 +2416,7 @@ impl App {
         // Nothing else tells that a window was maximised by its button. A hidden bar at the top or the right has to know it
         // too, to leave the window in front its buttons.
         let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
-        wins::FOLLOW.store(c.bar.backing == Backing::Filled || self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id))), Relaxed);
+        wins::FOLLOW.store(matches!(c.bar.backing, Backing::Filled | Backing::Halves) || self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id))), Relaxed);
         *wins::BARS.lock().unwrap() = self.screens.iter().map(|s| (s.area(&self.st), c.bar.edge)).collect();
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
@@ -2525,6 +2533,16 @@ impl App {
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
+        // New ones go to the end. Older windows are at the back, but at the start all are new: then it counts when their
+        // programs began, as it does for the taskbar of Windows.
+        st.opened.retain(|h| owner.contains_key(h));
+        let mut new: Vec<&wins::Win> = list.iter().rev().filter(|w| !st.opened.contains(&w.hwnd)).collect();
+        if st.owner.is_empty() {
+            new.sort_by_cached_key(|w| util::started(w.pid).unwrap_or_else(SystemTime::now));
+        }
+        st.opened.extend(new.iter().map(|w| w.hwnd));
+        let aged: Vec<(&str, &str)> = st.opened.iter().filter(|h| !st.away.contains(h)).map(|h| (owner[h].as_str(), st.owner.get(h).map_or("", |o| o))).collect();
+        smooth_core::tasks::by_age(&mut st.order, &pins, &aged);
         let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         if st.cfg.bar.recent > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
@@ -2548,10 +2566,6 @@ impl App {
             self.dirty |= topic::VIEW;
         }
         st.attention.retain(|h| owner.contains_key(h));
-        st.opened.retain(|h| owner.contains_key(h));
-        // Older windows are at the back.
-        let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
-        st.opened.extend(new);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
@@ -2590,9 +2604,15 @@ impl App {
         let behind = wins::behind_desktop();
         let scaled = wins::scaled();
         self.reached.clear();
+        let mut shared_out: Vec<isize> = vec![];
         for s in &self.screens {
             let reaches = |w: &wins::Win| wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.hide_on(s.m.id) == Hide::Covered && in_sight(&self.st.wins, &behind).any(reaches) {
+            let all: Vec<isize> = in_sight(&self.st.wins, &behind).map(|w| w.hwnd).collect();
+            let halved = self.st.cfg.bar.backing == Backing::Halves && wins::halved(&all, s.m.id);
+            if halved {
+                shared_out.push(s.m.id);
+            }
+            if !halved && self.st.hide_on(s.m.id) == Hide::Covered && in_sight(&self.st.wins, &behind).any(reaches) {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
@@ -2606,8 +2626,11 @@ impl App {
         }
         for s in &mut self.screens {
             // What is full screen has no bar next to it.
-            let there = || self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd);
-            let filled = self.st.cfg.bar.backing == Backing::Filled && !covered.contains(&s.m.id) && (there().any(|h| wins::fills(h, s.m.id)) || wins::fill_together(there(), s.m.id));
+            let filled = match self.st.cfg.bar.backing {
+                Backing::Filled => self.st.wins.iter().any(|w| !w.minimized && wins::fills(w.hwnd, s.m.id)),
+                Backing::Halves => shared_out.contains(&s.m.id),
+                Backing::Off | Backing::Always => false,
+            } && !covered.contains(&s.m.id);
             if std::mem::replace(&mut s.filled, filled) != filled {
                 self.dirty |= topic::VIEW;
             }
@@ -3972,6 +3995,10 @@ impl App {
         // The next copy reads them as soon as it may start.
         let badges = self.marks.iter().map(|(w, p)| (*w, wins::pid(util::hwnd(*w)), p.w, p.h, p.bgra.clone())).collect();
         let _ = self.writer.save(file(BADGES), &(util::now(), badges) as &KeptBadges);
+        let st = &self.st;
+        let mut icons: Vec<(isize, u32)> = st.opened.iter().map(|h| (*h, wins::pid(util::hwnd(*h)))).collect();
+        icons.sort_by_key(|(h, _)| st.owner.get(h).and_then(|id| st.order.iter().position(|o| o == id)).unwrap_or(usize::MAX));
+        let _ = self.writer.save(file(ORDER), &icons);
         self.writer.finish();
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);

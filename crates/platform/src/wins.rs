@@ -723,8 +723,34 @@ pub fn fills(h: isize, monitor: isize) -> bool {
         IsZoomed(w).as_bool() || GetMonitorInfoW(m, &mut i).as_bool() && seen(w).is_some_and(|r| covers(r, i.rcWork))
     }
 }
+/// Has the screen been shared out, with a window on a half of it? What is in front decides: nothing is, once one of them
+/// takes all the room. `all` are front to back.
+pub fn halved(all: &[isize], monitor: isize) -> bool {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut i) }.as_bool() {
+        return false;
+    }
+    for &h in all.iter().filter(|h| monitor_of(**h) == monitor && !cloaked(hwnd(**h))) {
+        if fills(h, monitor) {
+            return false;
+        }
+        if seen(hwnd(h)).is_some_and(|r| is_half(r, i.rcWork)) {
+            return true;
+        }
+    }
+    fill_together(all.iter().copied(), monitor)
+}
+/// From one end of the screen to the other, but only along one of its sides.
+fn is_half(r: RECT, q: RECT) -> bool {
+    const SLACK: i32 = 10;
+    // (from, to) of the window and of the screen. It may have been made when there was room kept for the bar.
+    let all = |a: (i32, i32), q: (i32, i32)| a.0 <= q.0 + (q.1 - q.0) / 16 && a.1 >= q.1 - (q.1 - q.0) / 16;
+    let part = |a: (i32, i32), q: (i32, i32)| (a.0 <= q.0 + SLACK) != (a.1 >= q.1 - SLACK) && (a.1 - a.0) * 5 >= q.1 - q.0;
+    let (x, y, qx, qy) = ((r.left, r.right), (r.top, r.bottom), (q.left, q.right), (q.top, q.bottom));
+    all(y, qy) && part(x, qx) && !all(x, qx) || all(x, qx) && part(y, qy) && !all(y, qy)
+}
 /// Do several windows take all that room together, as two halves next to each other do?
-pub fn fill_together(all: impl Iterator<Item = isize>, monitor: isize) -> bool {
+fn fill_together(all: impl Iterator<Item = isize>, monitor: isize) -> bool {
     let there = |h: &isize| {
         let w = hwnd(*h);
         unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor && !IsIconic(w).as_bool() && !cloaked(w) }
@@ -1129,6 +1155,17 @@ mod tests {
         assert!(no_gaps(&[r(-1920, 0, -960, 1040), r(-960, 0, 0, 1040)], r(-1920, 0, 0, 1040)), "on a screen to the left");
     }
 
+    #[test]
+    fn a_half_is_known() {
+        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let all = r(0, 0, 2560, 1440);
+        for half in [r(0, 0, 1280, 1440), r(1280, 0, 2560, 1440), r(0, 0, 700, 1440), r(1280, 0, 2560, 1380), r(0, 720, 2560, 1440)] {
+            assert!(is_half(half, all), "{half:?}");
+        }
+        for other in [all, r(0, 0, 2560, 1380), r(300, 0, 1500, 1440), r(0, 0, 1280, 720), r(200, 200, 900, 900), r(0, 0, 300, 1440)] {
+            assert!(!is_half(other, all), "{other:?}");
+        }
+    }
     #[test]
     fn a_banner_is_wider_than_the_notification_centre() {
         // As measured at 175 %.

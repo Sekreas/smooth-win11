@@ -52,8 +52,9 @@ choice!(
     Layout { Middle, Windows }
 );
 choice!(
-    /// Whether the bar lies on one strip of glass from side to side: never, while a window fills the screen, or always.
-    Backing { Off, Filled, Always }
+    /// Whether the bar lies on one strip of glass from side to side: never, while a window fills the screen, while windows
+    /// take a half of it each, or always. With `Halves` it does not hide from those either.
+    Backing { Off, Filled, Halves, Always }
 );
 choice!(
     /// Where Alt+Tab opens.

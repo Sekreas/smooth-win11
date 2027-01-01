@@ -185,6 +185,21 @@ pub fn apart(tasks: Vec<Task>, opened: &[isize]) -> Vec<Task> {
     tasks.into_iter().flat_map(each).collect()
 }
 
+/// Before `arrange`: what goes by another name now stays where it was, and new apps come in the order of their windows.
+/// `windows` are `(app id, its name until now)`, the oldest first.
+pub fn by_age(order: &mut Vec<String>, pins: &[String], windows: &[(&str, &str)]) {
+    for (id, was) in windows.iter().filter(|w| !pins.iter().any(|p| p == w.0)) {
+        if order.iter().any(|o| o == id) {
+            continue;
+        }
+        let gone = |was: &str| !pins.iter().any(|p| p == was) && !windows.iter().any(|w| w.0 == was);
+        match order.iter().position(|o| o == was).filter(|_| gone(was)) {
+            Some(i) => order[i] = id.to_string(),
+            None => order.push(id.to_string()),
+        }
+    }
+}
+
 /// Pins first and in their order, then the rest as it was. For when the pins become known after the open windows.
 pub fn pins_first(order: &mut [String], pins: &[String]) {
     order.sort_by_key(|id| pins.iter().position(|p| p == id).unwrap_or(pins.len()));
@@ -591,6 +606,18 @@ mod tests {
         let list = left_out(w.into_iter());
         assert_eq!(list, [("chat".to_string(), Aside::Asked), ("game".into(), Aside::ClickThrough)]);
         assert_eq!(left_out(w.into_iter().rev()), list, "another window came to the front");
+    }
+    #[test]
+    fn new_apps_come_by_age() {
+        let mut o = vec![];
+        by_age(&mut o, &s(&["a"]), &[("x", ""), ("a", ""), ("y", ""), ("x", ""), ("z", "")]);
+        assert_eq!(o.concat(), "xyz");
+        // The list of apps is there now and knows a better name, and one window turns out to belong to a pin.
+        by_age(&mut o, &s(&["a"]), &[("X", "x"), ("a", "y"), ("X", "x"), ("z", "z"), ("n", "")]);
+        assert_eq!(o.concat(), "Xyzn");
+        // One of two windows has another name: the app stays and the other one is new.
+        by_age(&mut o, &[], &[("X", "X"), ("m", "X")]);
+        assert_eq!(o.concat(), "Xyznm");
     }
     #[test]
     fn pins_first_then_open_ones() {

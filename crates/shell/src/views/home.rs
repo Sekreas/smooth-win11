@@ -579,7 +579,7 @@ pub fn notes(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// The panel of the clock, from top to bottom: notifications, the date, its month if that is open, and the time to focus.
+/// The two plates of the clock: the notifications, and below them the date with its month, if that is open.
 struct Below {
     list: f32,
     /// How many events of the chosen day are shown below the month, while it is open.
@@ -588,11 +588,14 @@ struct Below {
     fits: bool,
 }
 const DATE: f32 = 34.0;
-const SPLIT: f32 = 22.0;
-const FOCUS: f32 = 52.0;
-const AROUND: f32 = PAD + 32.0 + 10.0 + SPLIT + DATE + 8.0 + FOCUS + PAD - 6.0;
+/// Between the plates.
+const GAP: f32 = 12.0;
+/// Above and below the date.
+const EDGE: f32 = 12.0;
+const UPPER: f32 = PAD + 32.0 + 10.0 + 10.0;
+const AROUND: f32 = UPPER + GAP + EDGE + DATE + EDGE;
 fn month_height(events: usize) -> f32 {
-    6.0 + 34.0 + 22.0 + WEEKS as f32 * 40.0 + 8.0 + events as f32 * EVENT + 8.0 + 40.0
+    6.0 + 34.0 + 22.0 + WEEKS as f32 * 40.0 + 8.0 + events as f32 * EVENT + 8.0 + 40.0 + 4.0
 }
 fn below(st: &State, ctx: Ctx) -> Below {
     let room = crate::layout::room(st, ctx) - AROUND;
@@ -611,12 +614,16 @@ pub fn notices_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let b = below(st, ctx);
     (384.0, AROUND + b.list + b.month.map_or(0.0, month_height))
 }
+/// How high the lower plate is, and the gap above it.
+pub fn notices_lower(st: &State, ctx: Ctx) -> (f32, f32) {
+    (2.0 * EDGE + DATE + below(st, ctx).month.map_or(0.0, month_height), GAP)
+}
 /// The panel of the clock and the bell, as Windows has it.
 pub fn notices(ui: &mut Ui) {
     let (st, c, quiet) = (ui.st, ui.c, ui.st.cfg.alerts.do_not_disturb);
     let parts = below(st, ui.ctx);
     let whole = ui.p.area();
-    let mut a = whole.inset(PAD, PAD);
+    let mut a = rect(whole.x + PAD, whole.y + PAD, whole.w - 2.0 * PAD, whole.h - PAD);
     let mut head = a.cut_top(32.0);
     a.cut_top(10.0);
     let n = st.note_rows().len();
@@ -651,8 +658,7 @@ pub fn notices(ui: &mut Ui) {
         ui.center(tr("No notifications"), list, 13.0, 400, c.text);
     }
 
-    let line = a.cut_top(SPLIT);
-    ui.p.fill(rect(whole.x, line.cy() - 2.0, whole.w, 1.0), 0.0, c.track);
+    a.cut_top(10.0 + GAP + EDGE);
     let mut date = a.cut_top(DATE);
     let b = date.cut_right(28.0).center(28.0, 28.0);
     ui.plate(b, 9.0, c.track);
@@ -669,31 +675,7 @@ pub fn notices(ui: &mut Ui) {
         m.cut_top(6.0);
         calendar(ui, m, events, Some(WEEKS));
     }
-    a.cut_top(8.0);
-    focus(ui, rect(a.x, a.y, a.w, FOCUS));
 }
-/// How long to focus, and the button for it. While something runs, how far that is.
-fn focus(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    if st.timer.is_some() {
-        return timer(ui, r);
-    }
-    let mut a = r.inset(0.0, 10.0);
-    let now = st.cfg.home.focus_minutes;
-    let to = |n: i64| Act::Set(std::rc::Rc::new(move |c| c.home.focus_minutes = n));
-    // In steps of five, also from a number in between.
-    let (less, more) = (((now - 1) / 5 * 5).max(5), (now / 5 * 5 + 5).min(240));
-    let text = format!("{now} {}", tr("min"));
-    let b = a.cut_left(32.0);
-    ui.button(b, Some(g::REMOVE), "", Kind::Normal, to(less)).label = ours("Focus for less time", "Kratší soustředění").into();
-    ui.center(&text, a.cut_left(76.0), 14.0, 600, c.text);
-    let b = a.cut_left(32.0);
-    ui.button(b, Some(g::ADD), "", Kind::Normal, to(more)).label = ours("Focus for more time", "Delší soustředění").into();
-    let label = tr("Focus");
-    let w = ui.p.measure(label, 13.0, 600) + 46.0;
-    ui.button(a.cut_right(w), Some(g::PLAY), label, Kind::Normal, Act::Focus);
-}
-
 /// `fixed`: so many weeks of the whole month, whatever is chosen for the panel of the pill.
 fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
     let (st, c) = (ui.st, ui.c);
@@ -889,7 +871,10 @@ mod tests {
                 let size = notices_size(st, ctx);
                 assert!(size.1 <= crate::layout::room(st, ctx), "{} on {h}", size.1);
                 let out = easel.draw(st, ctx, size, notices);
-                assert!(out.spots.iter().all(|s| s.r.bottom() <= size.1) && out.spots.iter().any(|s| matches!(s.act, Act::Focus)));
+                let (low, gap) = notices_lower(st, ctx);
+                let free = (size.1 - low - gap, size.1 - low);
+                assert!(out.spots.iter().all(|s| s.r.bottom() <= free.0 || s.r.y >= free.1), "nothing lies in the gap");
+                assert!(out.spots.iter().all(|s| s.r.bottom() <= size.1));
                 (out.spots.iter().filter(|s| matches!(s.act, Act::Day(_)) && matches!(s.role, Role::Radio(_))).count(), size.1)
             };
             let open = days(&st);
