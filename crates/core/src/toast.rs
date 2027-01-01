@@ -305,9 +305,30 @@ pub fn about(window: &str, title: &str, body: &str) -> bool {
     name.chars().count() > 1 && (within(&title, name) || within(&body.to_lowercase(), &format!("#{name}")))
 }
 
+/// What to write on a badge that a program describes in words, such as "8 notifications". Empty for one without a number.
+pub fn badge_says(text: &str) -> Option<String> {
+    let text = text.trim();
+    let from = text.find(|c: char| c.is_ascii_digit());
+    let digits: String = from.map_or("", |i| &text[i..]).chars().take_while(char::is_ascii_digit).collect();
+    match digits.parse::<u64>() {
+        _ if text.is_empty() => None,
+        Ok(0) => None,
+        Ok(n @ 1..=99) => Some(n.to_string()),
+        Ok(_) => Some("99+".into()),
+        Err(_) => Some(String::new()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_badge_in_words() {
+        let is = |t: &str| badge_says(t);
+        assert_eq!([is("8 notifications"), is("Unread: 12"), is("120 new")], [Some("8".into()), Some("12".into()), Some("99+".into())]);
+        assert_eq!([is("Unread messages"), is(" "), is("0 new")], [Some(String::new()), None, None]);
+    }
     #[test]
     fn only_the_open_conversation_is_read() {
         let open = "trading_only_for_traders (Channel) - Work - Slack";

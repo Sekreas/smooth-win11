@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.24
+
+### Opravené
+- Přepínání mezi maximalizovaným oknem a půlkami už nemění velikost žádného okna, takže okna neprobliknou ani nezamrznou.
+- Odznaky se berou i přímo z lišty Windows, takže je vidět číslo u Discordu a dalších aplikací, které běžely dřív než Smooth.
+
 ## 0.7.23
 
 ### Opravené
