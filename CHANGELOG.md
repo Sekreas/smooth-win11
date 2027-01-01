@@ -7,6 +7,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Opravené
 - Discord, Slack a další programy mají u hodin zase jen jednu ikonu.
+- Odznaky, třeba počet zpráv na Discordu, se mění i za běhu. Dosud se u programů spuštěných dřív než Smooth přečetly jen jednou při startu.
 
 ## 0.7.27
 

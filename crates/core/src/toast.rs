@@ -326,6 +326,12 @@ pub fn badge_of(app: &str, text: &str) -> Option<String> {
         None => badge_says(text),
     }
 }
+/// Is that button of the taskbar the one of an app? Windows calls it "Chat - 2 running windows", or like its window.
+pub fn is_button_of(button: &str, app: &str) -> bool {
+    let (button, app) = (button.trim().to_lowercase(), app.trim().to_lowercase());
+    let parted = |rest: &str| rest.is_empty() || [" - ", " \u{2013} ", ": "].iter().any(|p| rest.starts_with(p));
+    !app.is_empty() && (button.strip_prefix(&app).is_some_and(parted) || [" - ", " \u{2013} "].iter().any(|p| button.ends_with(&format!("{p}{app}"))))
+}
 /// What to write on a badge that a program describes in words, such as "8 notifications". Empty for one without a number.
 pub fn badge_says(text: &str) -> Option<String> {
     let text = text.trim();
@@ -366,6 +372,16 @@ mod tests {
         assert_eq!(["0 notifications", "1 notifications", "8 notifications", "9 notifications"].map(is), ["1", "2", "9", "9+"].map(|t| Some(t.to_string())));
         assert_eq!([is("Unread messages"), is("No Notifications"), is("")], [Some(String::new()), None, None]);
         assert_eq!(badge_of("com.squirrel.slack.slack", "1 notifications"), Some("1".into()));
+    }
+    #[test]
+    fn a_button_belongs_to_its_app() {
+        for b in ["Discord", "Discord - 1 running window", "Discord \u{2013} po\u{10d}et spu\u{161}t\u{11b}n\u{fd}ch oken: 1", "#general | Work - Discord"] {
+            assert!(is_button_of(b, "Discord"), "{b}");
+        }
+        for b in ["Discord Canary - 1 running window", "Discordant", "My Discord", ""] {
+            assert!(!is_button_of(b, "Discord"), "{b}");
+        }
+        assert!(!is_button_of("Discord", ""));
     }
     #[test]
     fn a_badge_in_words() {

@@ -381,16 +381,29 @@ pub fn beside_strip(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
 pub static REST: AtomicBool = AtomicBool::new(false);
 /// The windows of web apps, by their apps in small letters. How much is unread is only in their titles.
 pub static WEB: Mutex<Vec<(isize, String)>> = Mutex::new(vec![]);
-/// The apps of the buttons from left to right, and what those say that wear a badge.
-pub type Buttons = (Vec<String>, crate::badges::Numbers);
-/// Goes on reading the buttons of the taskbar of Windows. It only becomes see-through for us, so Explorer keeps them as ever.
-/// A program that was there before us tells only Explorer of its badge. What is read first goes to whoever waits for it,
-/// and to `post` if nobody does; later it is only told what has changed.
+/// What the taskbar of Windows knows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Buttons {
+    /// The apps from left to right.
+    pub order: Vec<String>,
+    /// What those say that wear a badge, by their apps in small letters. Only what was there before we hid the taskbar.
+    pub helps: crate::badges::Numbers,
+    /// How much is unread according to titles, by app.
+    pub titles: crate::badges::Numbers,
+    /// What the buttons with a badge are called and what they say about it, at any time. `None` if nobody tells.
+    pub named: Option<Vec<(String, String)>>,
+}
+/// Goes on reading the buttons of the taskbar of Windows. A program that was there before us tells only Explorer of its badge.
+/// What is read first goes to whoever waits for it, and to `post` if nobody does; later it is only told what has changed.
+///
+/// The taskbar itself has no buttons at all while it is out of sight, and for us it always is. But it keeps the list of tasks
+/// that older Windows had, which nobody sees and which goes on telling everything to programs that read to the blind.
 pub fn watch_buttons(post: crate::Post<Buttons>) -> std::sync::mpsc::Receiver<Buttons> {
     let (tx, rx) = channel();
     crate::util::thread("buttons", move || {
-        let mut last: Option<crate::badges::Numbers> = None;
-        let Ok(reader) = Reader::new() else { return };
+        let mut last: Option<Buttons> = None;
+        let reader = Reader::new().ok();
+        let started = Instant::now();
         loop {
             if last.is_some() {
                 std::thread::sleep(Duration::from_secs(1));
@@ -398,48 +411,74 @@ pub fn watch_buttons(post: crate::Post<Buttons>) -> std::sync::mpsc::Receiver<Bu
                     continue;
                 }
             }
-            // Without an answer, what was there stays.
-            let Some(all) = reader.read().ok().filter(|a| !a.is_empty()) else {
-                std::thread::sleep(Duration::from_millis(500));
-                continue;
-            };
-            let mut ids: Vec<String> = vec![];
-            for b in &all {
-                if !ids.contains(&b.0) {
-                    ids.push(b.0.clone());
+            let named = task_list();
+            let mut now =
+                Buttons { named: named.as_ref().map(|all| all.iter().filter_map(|(name, says)| Some((name.clone(), smooth_core::toast::badge_of(name, says)?))).collect()), ..Default::default() };
+            let known = last.as_ref().is_some_and(|l| !l.order.is_empty());
+            // While Windows starts, the buttons come late. Once it is hidden there is no use in asking.
+            if !known && started.elapsed() < Duration::from_secs(60) || named.is_none() {
+                let all = reader.as_ref().and_then(|r| r.read().ok()).unwrap_or_default();
+                for (id, says) in all {
+                    if let Some(text) = smooth_core::toast::badge_of(&id, &says) {
+                        now.helps.insert(id.to_lowercase(), text);
+                    }
+                    if !now.order.contains(&id) {
+                        now.order.push(id);
+                    }
+                }
+                if now.order.is_empty() && named.is_none() {
+                    // Without an answer, what was there stays.
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
                 }
             }
-            // To see what programs say of their badges, if one is not right.
-            let words: String = all.iter().filter(|b| !b.1.trim().is_empty()).map(|(id, says)| format!("{id}\t{says}\n")).collect();
-            let mut now: crate::badges::Numbers = all
-                .into_iter()
-                .filter_map(|(id, says)| {
-                    let text = smooth_core::toast::badge_of(&id, &says)?;
-                    Some((id.to_lowercase(), text))
-                })
-                .collect();
-            let web = WEB.lock().unwrap().clone();
-            for (h, id) in web {
+            if let Some(l) = last.as_ref().filter(|_| now.order.is_empty()) {
+                now.order.clone_from(&l.order);
+                now.helps.clone_from(&l.helps);
+            }
+            for (h, id) in WEB.lock().unwrap().clone() {
                 if let Some(n) = smooth_core::toast::unread_in_title(&crate::wins::title(h)) {
-                    let text = now.entry(id).or_default();
-                    if text.is_empty() {
-                        *text = n;
-                    }
+                    now.titles.entry(id).or_insert(n);
                 }
             }
             if last.as_ref() == Some(&now) {
                 continue;
             }
-            let _ = std::fs::write(data_dir().join("taskbar-badges.txt"), words);
+            // To see what programs say of their badges, if one is not right.
+            let words: String = named.iter().flatten().filter(|b| !b.1.trim().is_empty()).map(|(name, says)| format!("{name}\t{says}\n")).collect();
+            let _ = std::fs::write(data_dir().join("taskbar-badges.txt"), format!("{} buttons\n{words}", named.as_ref().map_or(-1, |n| n.len() as i32)));
             let first = last.replace(now.clone()).is_none();
-            let news = (ids, now);
-            match first.then(|| tx.send(news.clone())) {
-                Some(Ok(())) => {}
-                _ => post(news),
+            if !first || tx.send(now.clone()).is_err() {
+                post(now);
             }
         }
     });
     rx
+}
+/// The names of the buttons and what they say about their badges, from the list that nobody sees.
+fn task_list() -> Option<Vec<(String, String)>> {
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{AccessibleObjectFromWindow, IAccessible};
+    unsafe {
+        let mut at = explorer_bars().into_iter().next()?;
+        for class in [w!("ReBarWindow32"), w!("MSTaskSwWClass"), w!("MSTaskListWClass")] {
+            at = FindWindowExW(Some(at), None, class, None).ok()?;
+        }
+        let mut found = std::ptr::null_mut();
+        AccessibleObjectFromWindow(at, OBJID_CLIENT.0 as u32, &IAccessible::IID, &mut found).ok()?;
+        let list = IAccessible::from_raw(found);
+        let mut all = vec![];
+        for i in 1..=list.accChildCount().ok()?.min(200) {
+            let one = VARIANT::from(i);
+            let name = list.get_accName(&one).unwrap_or_default().to_string();
+            if !name.is_empty() {
+                all.push((name, list.get_accHelp(&one).unwrap_or_default().to_string()));
+            }
+        }
+        // A group of windows is there once more as a single button.
+        all.dedup();
+        Some(all)
+    }
 }
 struct Reader {
     ui: windows::Win32::UI::Accessibility::IUIAutomation,

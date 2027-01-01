@@ -664,8 +664,8 @@ pub struct State {
     pub steam: Option<smooth_core::steam::Progress>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
-    /// What apps wear on the taskbar of Windows, by their ids in small letters.
-    pub worn: os::badges::Numbers,
+    /// What is on the taskbar of Windows.
+    pub worn: os::taskbar::Buttons,
     pub tasks: Vec<Task>,
     /// What the app whose menu is open offers in it.
     pub jumps: Vec<Group>,
@@ -1511,21 +1511,37 @@ impl State {
         if !self.cfg.bar.badges {
             return None;
         }
-        let number = |id: &str| [&self.worn, &self.numbers].into_iter().find_map(|all| all.get(&id.to_lowercase())).cloned();
+        let number = |id: &str| self.numbers.get(&id.to_lowercase()).cloned();
         let of_window = || self.wins.iter().filter(|w| t.windows.contains(&w.hwnd)).find_map(|w| number(&w.aumid));
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
-        // Slack is known without having said anything yet.
-        let own = self.tints.get(&t.id).copied().or_else(|| t.id.to_lowercase().ends_with(".slack").then_some(0xe01e5a));
+        let said = self.says(&t.id);
         // A web app paints a mere dot where its title has the number.
-        let web = self.worn.get(&t.id.to_lowercase()).filter(|n| !n.is_empty() && t.id.contains("._crx_"));
-        let picture = picture.filter(|_| web.is_none());
-        let own = own.or_else(|| web.filter(|_| self.wins.iter().any(|w| t.windows.contains(&w.hwnd) && w.title.contains("Slack"))).map(|_| 0xe01e5a));
-        // Some only say that there is something, and not how much. Then what has come since tells more than a dot.
-        let said = || match number(&t.id).or_else(of_window) {
+        let web = said.as_ref().filter(|n| !n.is_empty() && t.id.contains("._crx_")).is_some();
+        // Slack is known without having said anything yet.
+        let slack = |_: &_| t.id.to_lowercase().ends_with(".slack") || web && self.wins.iter().any(|w| t.windows.contains(&w.hwnd) && w.title.contains("Slack"));
+        let own = self.tints.get(&t.id).copied().or_else(|| Some(0xe01e5a).filter(slack));
+        let text = || match said.or_else(|| number(&t.id)).or_else(of_window) {
+            // Some only say that there is something, and not how much. Then what has come since tells more than a dot.
             Some(n) if n.is_empty() => self.waiting(t).or(Some(n)),
             n => n.or_else(|| self.waiting(t)),
         };
-        picture.map(Badge::Picture).or_else(|| said().map(|n| Badge::Number(n, own)))
+        picture.filter(|_| !web).map(Badge::Picture).or_else(|| text().map(|n| Badge::Number(n, own)))
+    }
+    /// What an app has told the taskbar of Windows about its badge, or has in its title. Empty if only that there is something.
+    pub fn says(&self, id: &str) -> Option<String> {
+        self.says_as(id, &self.app_name(id))
+    }
+    /// The same while the list of apps is not there yet, and the name has to be known from before.
+    pub fn says_as(&self, id: &str, name: &str) -> Option<String> {
+        let low = id.to_lowercase();
+        let title = self.worn.titles.get(&low);
+        let said = match &self.worn.named {
+            // The list has only names, and a web app is often called like the program.
+            Some(_) if id.contains("._crx_") => None,
+            Some(all) => all.iter().find(|b| smooth_core::toast::is_button_of(&b.0, name)).map(|b| &b.1),
+            None => self.worn.helps.get(&low),
+        };
+        said.filter(|n| !n.is_empty()).or(title).or(said).cloned()
     }
     /// How many notifications of an open app came since it was last in front. A program tells its badge only when that changes,
     /// so of one from before we started nobody else knows.
@@ -2011,13 +2027,15 @@ pub mod tests {
         let slack = Task { id: "com.squirrel.slack.slack".into(), windows: vec![7], pinned: true };
         st.numbers = [(slack.id.clone(), "1".into())].into();
         assert!(st.badge(&slack) == Some(Badge::Number("1".into(), Some(0xe01e5a))), "it looks like the one Slack paints");
-        st.worn = [(slack.id.clone(), "8".into())].into();
+        st.worn.helps = [(slack.id.clone(), "8".into())].into();
         assert!(st.badge(&slack) == Some(Badge::Number("8".into(), Some(0xe01e5a))), "the taskbar of Windows knows better");
-        st.worn = [("chat".into(), String::new())].into();
+        st.worn.named = Some(vec![("chat - 1 running window".into(), "4".into()), ("Slack".into(), "5".into())]);
+        assert!(st.badge(&task(&[7])) == Some(Badge::Number("4".into(), Some(0x3366cc))), "by its name");
+        st.worn.named = Some(vec![("chat".into(), String::new())]);
         assert!(st.badge(&task(&[7])) == Some(Badge::Number("2".into(), Some(0x3366cc))), "not just a dot");
         st.seen.insert("chat".into(), 1000);
         assert!(st.badge(&task(&[7])) == Some(Badge::Number(String::new(), Some(0x3366cc))), "nothing has come, but there is something");
-        st.worn.clear();
+        st.worn = Default::default();
         st.active = 7;
         assert!(st.badge(&task(&[7])).is_none(), "it is in front");
     }
