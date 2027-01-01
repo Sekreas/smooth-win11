@@ -37,6 +37,7 @@ pub enum Backdrop {
     Solid,
 }
 
+#[derive(Clone)]
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     /// None at all, if nobody wants one.
@@ -118,6 +119,11 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// Two plates instead of one, above each other, see `split`.
+    plates: RefCell<Option<[Box<Glass>; 2]>>,
+    /// How high the lower one is.
+    low: Cell<Animated>,
+    look: RefCell<Option<(GlassStyle, Palette)>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -126,7 +132,7 @@ impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
+        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), h!("low")]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
@@ -197,6 +203,9 @@ impl Glass {
             lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            plates: RefCell::new(None),
+            low: Cell::new(Animated::new(0.0)),
+            look: RefCell::new(None),
         })
     }
 
@@ -219,6 +228,8 @@ impl Glass {
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
         let c = &self.gfx.compositor;
+        self.look.replace(Some((s.clone(), *p)));
+        self.plates.borrow().iter().flatten().try_for_each(|g| g.style(s, p))?;
         match &s.backdrop {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
@@ -282,6 +293,7 @@ impl Glass {
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;
+        self.plates.borrow().iter().flatten().try_for_each(|g| g.resize_overlay(w, h))?;
         self.content.Parent()?.cast::<Visual>()?.SetSize(s)
     }
 
@@ -375,6 +387,7 @@ impl Glass {
     /// Have all of it drawn again for a moment. Windows keeps the blur it has until something in front of
     /// it changes, even one that was made while other glass was open.
     pub fn freshen(&self) -> Result<()> {
+        self.plates.borrow().iter().flatten().try_for_each(|g| g.freshen())?;
         fade(&self.veil, Some(1.0), 0.0, Duration::from_millis(1500), Duration::ZERO)
     }
     /// Only what is in it can be seen, because it lies on glass that is there for several.
@@ -384,6 +397,46 @@ impl Glass {
         }
         let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
         parts.iter().try_for_each(|v| fade(v, None, if on { 0.0 } else { 1.0 }, time, Duration::ZERO))
+    }
+    /// Two plates with a gap between them, `low` and `gap` in pixels: the lower one is so high, the upper one has the rest.
+    /// They follow the whole while it moves. `None`: one piece again. Call it after `style`.
+    pub fn split(&self, low: Option<(f32, f32)>, spring: Option<Spring>) -> Result<()> {
+        let Some((low, gap)) = low else {
+            if let Some(all) = self.plates.take() {
+                for g in all {
+                    self.root.Children()?.Remove(&g.root)?;
+                }
+                self.bare(false, Duration::ZERO)?;
+            }
+            return Ok(());
+        };
+        let fresh = self.plates.borrow().is_none();
+        if fresh {
+            let size = self.rim.Size()?;
+            let make = |y: &str, h: &str| -> Result<Box<Glass>> {
+                let g = Glass::new(&self.gfx, (size.X, size.Y))?;
+                if let Some((s, p)) = &*self.look.borrow() {
+                    g.style(s, p)?;
+                }
+                for (name, is) in NAMES.into_iter().zip(["g.px - g.w * g.ax", y, "g.w", h, "g.r"]) {
+                    g.props.StartAnimation(name, &self.expr(&HSTRING::from(is))?)?;
+                }
+                g.show()?;
+                self.root.Children()?.InsertAtBottom(&g.root)?;
+                Ok(g.into())
+            };
+            let upper = make("g.py - g.h * g.ay", &format!("Max(g.h - g.low - {gap}, 0)"))?;
+            let lower = make("g.py - g.h * g.ay + g.h - Min(g.low, g.h)", "Min(g.low, g.h)")?;
+            self.plates.replace(Some([upper, lower]));
+            self.bare(true, Duration::ZERO)?;
+        }
+        let now = Instant::now();
+        let mut a = self.low.get();
+        if fresh || a.target() != low {
+            drive(&self.gfx.compositor, &self.props, h!("low"), &mut a, low, spring.filter(|_| !fresh), now)?;
+            self.low.set(a);
+        }
+        Ok(())
     }
     /// It ends where windows begin, so it throws no shadow on them.
     pub fn flat(&self) -> Result<()> {

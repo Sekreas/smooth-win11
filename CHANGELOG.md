@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.22
+
+### Změněné
+- Oznámení a kalendář jsou dvě oddělené dlaždice s mezerou mezi nimi, jako ve Windows 11.
+
+### Odebrané
+- Soustředění v panelu s kalendářem. V rychlém nastavení a v domovském panelu zůstává.
+
 ## 0.7.21
 
 ### Změněné

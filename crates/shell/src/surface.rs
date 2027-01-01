@@ -1216,8 +1216,14 @@ impl Surface {
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
+        s.part(cx, None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
+    }
+    /// Some panels are two plates.
+    fn part(&self, cx: &Cx, spring: Option<Spring>) -> Result<()> {
+        let low = views::lower(cx.st, cx.ctx, &self.what).map(|(low, gap)| ((low * cx.scale).round(), (gap * cx.scale).round()));
+        self.glass.split(low, spring)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
         Shape { rect: px(r, cx.scale), radius: views::radius(cx.st, &self.what, (r.w, r.h)) * cx.scale }
@@ -1300,6 +1306,7 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
+        self.part(cx, spring)?;
         self.glass.move_to(self.shape(cx, r), spring)
     }
     /// Colours or sizes changed: start over, without a transition.

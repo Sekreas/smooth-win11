@@ -118,7 +118,7 @@ pub fn topics(w: &What) -> u32 {
         What::Player => MEDIA | SOUND | ICONS | VIEW,
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
-        What::Notices => NOTES | ICONS | TIMER | AGENDA | CLOCK | EDIT | VIEW,
+        What::Notices => NOTES | ICONS | AGENDA | CLOCK | EDIT | VIEW,
         What::Folder(_) | What::Look => ICONS | CLOCK | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -207,6 +207,10 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
     Key { shell, content }
 }
 
+/// How high the lower of two plates is and what is free between them, for a panel that has two.
+pub fn lower(st: &State, ctx: Ctx, w: &What) -> Option<(f32, f32)> {
+    (*w == What::Notices).then(|| home::notices_lower(st, ctx))
+}
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
