@@ -1,0 +1,14 @@
+name: probe
+on: { push: { branches: [probe-taskbar] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable && cargo build --locked -p smooth-shell && copy target\debug\smooth.exe smooth.exe
+        shell: cmd
+        if: ${{ hashFiles('Cargo.toml') != '' }}
+      - run: powershell -STA -ExecutionPolicy Bypass -File probe.ps1
+        shell: cmd

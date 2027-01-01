@@ -1,0 +1,7 @@
+using System; using System.Drawing; using System.Windows.Forms; using System.Runtime.InteropServices; using System.Diagnostics; using System.Reflection;
+[assembly: AssemblyTitle("Deaf")]
+// An icon named by GUID whose program never answers TaskbarCreated, and which is several processes with windows.
+static class P { [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct D { public int cb; public IntPtr h; public int id; public int f; public int msg; public IntPtr icon; [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string tip; public int st,mask; [MarshalAs(UnmanagedType.ByValTStr,SizeConst=256)] public string info; public int ver; [MarshalAs(UnmanagedType.ByValTStr,SizeConst=64)] public string title; public int inf; public Guid g; public IntPtr bi; }
+ [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern bool Shell_NotifyIcon(int m, ref D d);
+ class F : Form { protected override void WndProc(ref Message m){ if(m.Msg==0x8001){ System.IO.File.AppendAllText("clicks.txt", m.LParam.ToInt64().ToString("x")+"\r\n"); } base.WndProc(ref m); } }
+ [STAThread] static void Main(string[] a){ var f=new F(); var h=f.Handle; if(a.Length==0){ for(int i=0;i<3;i++) Process.Start(Application.ExecutablePath,"child"); var d=new D{h=h,id=7,f=1|2|4|0x20,msg=0x8001,icon=SystemIcons.Shield.Handle,tip="Deaf program",g=new Guid("7a1f6c11-0b0e-4c53-9a55-2f0f7d1b9e01")}; d.cb=Marshal.SizeOf(d); Shell_NotifyIcon(0,ref d); } Application.Run(); } }
