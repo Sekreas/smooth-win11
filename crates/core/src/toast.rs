@@ -314,13 +314,24 @@ pub fn unread_in_title(title: &str) -> Option<String> {
     first.into_iter().chain(last).find(number).and_then(badge_says)
 }
 
+/// The same for the badge of an app. Discord names the picture it shows instead of the number on it, and counts those from 0:
+/// "1 notifications" is a 2, and the last one, 9, is "9+".
+pub fn badge_of(app: &str, text: &str) -> Option<String> {
+    let picture = text.trim().strip_suffix(" notifications").filter(|_| app.to_lowercase().contains("discord"));
+    match picture.and_then(|n| n.parse::<u32>().ok()) {
+        Some(n @ 0..=8) => Some((n + 1).to_string()),
+        Some(_) => Some("9+".into()),
+        None => badge_says(text),
+    }
+}
 /// What to write on a badge that a program describes in words, such as "8 notifications". Empty for one without a number.
 pub fn badge_says(text: &str) -> Option<String> {
     let text = text.trim();
     let from = text.find(|c: char| c.is_ascii_digit());
     let digits: String = from.map_or("", |i| &text[i..]).chars().take_while(char::is_ascii_digit).collect();
     match digits.parse::<u64>() {
-        _ if text.is_empty() => None,
+        // "No notifications" goes with no badge at all.
+        _ if text.is_empty() || from.is_none() && text.to_lowercase().starts_with("no ") => None,
         Ok(0) => None,
         Ok(n @ 1..=99) => Some(n.to_string()),
         Ok(_) => Some("99+".into()),
@@ -336,6 +347,13 @@ mod tests {
     fn a_title_says_how_much_is_unread() {
         let all = ["(3) Inbox", "general (Channel) - Work - Slack (1)", "general (Channel) - Slack", "Year (20261)", "(0) Chat", "(12+) Chat", "()"];
         assert_eq!(all.map(unread_in_title), [Some("3".into()), Some("1".into()), None, None, None, Some("12".into()), None]);
+    }
+    #[test]
+    fn discord_counts_from_nothing() {
+        let is = |t: &str| badge_of("com.squirrel.Discord.Discord", t);
+        assert_eq!(["0 notifications", "1 notifications", "8 notifications", "9 notifications"].map(is), ["1", "2", "9", "9+"].map(|t| Some(t.to_string())));
+        assert_eq!([is("Unread messages"), is("No Notifications"), is("")], [Some(String::new()), None, None]);
+        assert_eq!(badge_of("com.squirrel.slack.slack", "1 notifications"), Some("1".into()));
     }
     #[test]
     fn a_badge_in_words() {

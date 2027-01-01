@@ -409,7 +409,13 @@ pub fn watch_buttons(post: crate::Post<Buttons>) -> std::sync::mpsc::Receiver<Bu
                     ids.push(b.0.clone());
                 }
             }
-            let mut now: crate::badges::Numbers = all.into_iter().filter_map(|(id, says)| Some((id.to_lowercase(), smooth_core::toast::badge_says(&says)?))).collect();
+            let mut now: crate::badges::Numbers = all
+                .into_iter()
+                .filter_map(|(id, says)| {
+                    let text = smooth_core::toast::badge_of(&id, &says)?;
+                    Some((id.to_lowercase(), text))
+                })
+                .collect();
             let web = WEB.lock().unwrap().clone();
             for (h, id) in web {
                 if let Some(n) = smooth_core::toast::unread_in_title(&crate::wins::title(h)) {
