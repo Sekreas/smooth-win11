@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.21
+
+### Změněné
+- Pozadí za lištou „Při maximalizaci“ se ukáže i tehdy, když obrazovku zaplní okna vedle sebe, třeba dvě poloviny.
+
 ## 0.7.20
 
 ### Změněné

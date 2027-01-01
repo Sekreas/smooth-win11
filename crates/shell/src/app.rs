@@ -2606,7 +2606,8 @@ impl App {
         }
         for s in &mut self.screens {
             // What is full screen has no bar next to it.
-            let filled = self.st.cfg.bar.backing == Backing::Filled && !covered.contains(&s.m.id) && self.st.wins.iter().any(|w| !w.minimized && wins::fills(w.hwnd, s.m.id));
+            let there = || self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd);
+            let filled = self.st.cfg.bar.backing == Backing::Filled && !covered.contains(&s.m.id) && (there().any(|h| wins::fills(h, s.m.id)) || wins::fill_together(there(), s.m.id));
             if std::mem::replace(&mut s.filled, filled) != filled {
                 self.dirty |= topic::VIEW;
             }
