@@ -25,6 +25,7 @@ pub mod keyboard;
 pub mod keys;
 pub mod look;
 pub mod media;
+mod missed;
 pub mod net;
 pub mod night;
 pub mod notify;

@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.27
+
+### Opravené
+- U hodin jsou i ikony programů, které je po startu Smooth znovu nepošlou, třeba NVIDIA. Smooth je převezme přímo z Windows.
+
 ## 0.7.26
 
 ### Opravené

@@ -639,6 +639,54 @@ const CALL: usize = 2;
 const CALLS: [u32; 3] = [3, 12, 40];
 /// Somebody looks at the icons, and one may be missing.
 const LOOK: usize = 3;
+/// Icons were found that only Explorer knows.
+const FOUND: usize = 4;
+static MISSED: Mutex<Vec<crate::missed::Missed>> = Mutex::new(vec![]);
+/// Those who were asked and did not answer: Explorer may have an icon of theirs. It is asked elsewhere, since that question
+/// comes by here.
+fn search(windows: Vec<isize>) {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if windows.is_empty() || BUSY.swap(true, Relaxed) {
+        return;
+    }
+    crate::util::thread("missed icons", move || {
+        // Time for an answer.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let found = crate::missed::find(windows);
+        BUSY.store(false, Relaxed);
+        let h = WINDOW.load(Relaxed);
+        if h != 0 && !found.is_empty() {
+            *MISSED.lock().unwrap() = found;
+            let _ = unsafe { PostMessageW(Some(hwnd(h)), WM_TIMER, WPARAM(FOUND), LPARAM(0)) };
+        }
+    });
+}
+/// Add what was found, unless its program has spoken up by now.
+fn take_in(icons: &mut Vec<Icon>, found: Vec<crate::missed::Missed>, pid: impl Fn(isize) -> u32) -> bool {
+    let spoken: Vec<u32> = icons.iter().map(|i| pid(i.hwnd)).collect();
+    let before = icons.len();
+    for m in found.into_iter().filter(|m| !spoken.contains(&pid(m.hwnd))) {
+        let r = Request {
+            what: ADD,
+            hwnd: m.hwnd,
+            uid: m.uid,
+            flags: 0,
+            callback: 0,
+            hicon: 0,
+            tip: String::new(),
+            state: 0,
+            mask: 0,
+            info: String::new(),
+            version: 0,
+            title: String::new(),
+            guid: m.guid,
+        };
+        let key = pin_key(&r, m.guid != 0);
+        let way = crate::missed::way(&key).unwrap_or_default();
+        icons.push(Icon { hwnd: m.hwnd, uid: m.uid, guid: m.guid, pin_key: key, tip: m.tip, image: Some(m.image.into()), hidden: false, callback: way.0, version: way.1 });
+    }
+    icons.len() != before
+}
 
 /// Windows of other programs that may have an icon. Many keep it in a window that only takes messages, which no broadcast
 /// reaches. Explorer has none that we would miss.
@@ -733,6 +781,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     Some(host.asked.missing(windows, &host.icons, window_pid))
                 });
                 call(ask.unwrap_or_default());
+                search(HOST.with_borrow(|host| host.as_ref().map(|host| without_icon(owners(), &host.icons, window_pid))).unwrap_or_default());
+                LRESULT(0)
+            }
+            WM_TIMER if w.0 == FOUND => {
+                let found = std::mem::take(&mut *MISSED.lock().unwrap());
+                let news = HOST.with_borrow_mut(|host| {
+                    let host = host.as_mut()?;
+                    take_in(&mut host.icons, found, window_pid).then(|| (host.post.clone(), host.icons.clone()))
+                });
+                if let Some((p, i)) = news {
+                    p(Event::Icons(i));
+                }
                 LRESULT(0)
             }
             WM_TIMER if w.0 == LOOK => {
@@ -758,6 +818,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
                     back = first == Some(h);
                 }
+                HOST.with_borrow(|host| {
+                    let all = host.iter().flat_map(|host| &host.icons).filter(|i| i.callback != 0);
+                    crate::missed::learn(all.map(|i| (i.pin_key.clone(), (i.callback, i.version, crate::wins::class(hwnd(i.hwnd))))));
+                });
                 let mut ask = vec![];
                 let dead = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
@@ -803,6 +867,7 @@ pub fn start(post: Post<Event>, known: Badges) {
         return;
     }
     crate::util::thread("tray", move || unsafe {
+        crate::missed::load();
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
@@ -900,7 +965,8 @@ fn tell(i: &Icon, msg: u32, x: i32, y: i32) {
     let (w, l) = wording(i, msg, x, y);
     let _ = unsafe { SendNotifyMessageW(hwnd(i.hwnd), i.callback, w, l) };
 }
-fn reachable(i: &Icon) -> bool {
+/// Can it be clicked? Of an icon that only Explorer was told about we may not know how.
+pub fn reachable(i: &Icon) -> bool {
     i.callback != 0 && crate::wins::exists(i.hwnd)
 }
 /// Tell the icon's owner that its message was clicked. False if there is nobody to tell.
@@ -1020,6 +1086,17 @@ mod tests {
             b[8 + 24 + i * 2..][..2].copy_from_slice(&u.to_le_bytes());
         }
         b
+    }
+    #[test]
+    fn what_only_explorer_knows_is_taken_in() {
+        let missed = |hwnd, uid| crate::missed::Missed { hwnd, uid, guid: 0, tip: "Driver".into(), image: Pixels { w: 1, h: 1, bgra: vec![9; 4] } };
+        let mut icons = vec![Icon { hwnd: 11, uid: 1, ..Default::default() }];
+        // Two windows of one program share the tens.
+        let pid = |w: isize| (w / 10) as u32;
+        assert!(!take_in(&mut icons, vec![missed(12, 5)], pid), "that program has spoken up");
+        assert!(take_in(&mut icons, vec![missed(21, 7)], pid));
+        assert!(icons[1].available() && icons[1].tip == "Driver" && !reachable(&icons[1]));
+        assert!(!take_in(&mut icons, vec![missed(21, 7)], pid), "only once");
     }
     #[test]
     fn life_of_an_icon() {

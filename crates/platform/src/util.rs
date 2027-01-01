@@ -559,6 +559,23 @@ pub fn started(pid: u32) -> Option<SystemTime> {
         UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(t.checked_sub(EPOCH as u64 * 10_000_000)? * 100))
     }
 }
+/// The file name of every process, also of those that may not be asked.
+pub fn process_names() -> std::collections::HashMap<u32, String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut all = std::collections::HashMap::new();
+    unsafe {
+        if let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(s, &mut e).is_ok();
+            while more {
+                all.insert(e.th32ProcessID, text(&e.szExeFile));
+                more = Process32NextW(s, &mut e).is_ok();
+            }
+            let _ = CloseHandle(s);
+        }
+    }
+    all
+}
 /// A process, the one that started it, and so on. Ends before Explorer, which starts most programs and
 /// has windows of its own.
 pub fn ancestry(pid: u32) -> Vec<u32> {

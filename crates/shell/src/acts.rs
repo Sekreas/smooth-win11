@@ -936,6 +936,17 @@ impl App {
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Keyboard users can have their pointer on an entirely different monitor.
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
+            if !tray::reachable(&t) {
+                // Nobody knows how to tell it. What it would most likely open is an app of the same maker.
+                let app = |name: &str| self.st.apps.iter().find(|a| a.name.to_lowercase().contains(name)).map(|a| a.id.clone());
+                if let Some(id) = Some(())
+                    .filter(|()| t.tip.to_lowercase().contains("nvidia") || ["nvdisplay", "nvcontainer", "nvidia"].iter().any(|n| t.pin_key.contains(n)))
+                    .and_then(|()| app("nvidia app").or_else(|| app("nvidia")))
+                {
+                    self.launch(id, false);
+                }
+                return;
+            }
             let mut point = (at.x, at.y);
             if screen.edge.upright() && matches!(at.slot, Slot::Bar(_)) {
                 // Programs open their menus at that point, above or below it. This way it is beside the bar.
