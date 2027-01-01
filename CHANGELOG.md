@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.20
+
+### Změněné
+- Kliknutí na čas otevře jeden panel jako ve Windows 11: nahoře oznámení, pod nimi kalendář, který jde šipkou sbalit, a dole soustředění s volbou minut.
+- Zvonek u hodin je vidět jen se zapnutým Nerušit.
+- Tlačítko Nerušit v panelu má zase vždy ikonu se „zz“ jako ve Windows a zapnutí poznáš podle barvy.
+
 ## 0.7.19
 
 ### Opravené

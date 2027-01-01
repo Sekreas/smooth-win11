@@ -760,7 +760,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == start;
             if clock || !date.is_empty() {
                 let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
-                let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
+                let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Notices) } else { ("Home", What::Home) };
                 chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
                     let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
                     if f.down {
@@ -784,8 +784,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&time, &like, 13.5, 600, c.text);
                 });
             }
-            // The bell stays without the clock too, as the notifications are behind it.
+            // As in Windows the bell is there only while nothing may disturb: the clock opens the same. Without that it stays.
             let (n, quiet) = (st.unread(), st.cfg.alerts.do_not_disturb);
+            let behind = st.cfg.status.calendar && (clock || !date.is_empty());
+            if behind && !quiet {
+                return end(f, st, ctx);
+            }
             let says = if quiet { tr("Do not disturb") } else { tr("Notifications") };
             let detail = if n > 0 { n.to_string() } else { String::new() };
             chunk(f, tr("Notifications"), detail, Some(says.into()), Act::Toggle(What::Notices), &mut |f| {

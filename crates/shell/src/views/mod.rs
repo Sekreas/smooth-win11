@@ -118,7 +118,7 @@ pub fn topics(w: &What) -> u32 {
         What::Player => MEDIA | SOUND | ICONS | VIEW,
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
-        What::Notices => NOTES | ICONS | CLOCK | VIEW,
+        What::Notices => NOTES | ICONS | TIMER | AGENDA | CLOCK | EDIT | VIEW,
         What::Folder(_) | What::Look => ICONS | CLOCK | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,

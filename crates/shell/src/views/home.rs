@@ -4,7 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{countdown, minutes, part, Part};
-use smooth_core::i18n::{capital, pair, tr, weekday_short};
+use smooth_core::i18n::{capital, ours, pair, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
@@ -579,21 +579,44 @@ pub fn notes(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// The height without the list, and that of the list.
-fn notices_parts(st: &State, ctx: Ctx) -> (f32, f32) {
+/// The panel of the clock, from top to bottom: notifications, the date, its month if that is open, and the time to focus.
+struct Below {
+    list: f32,
+    /// How many events of the chosen day are shown below the month, while it is open.
+    month: Option<usize>,
+    /// Whether there is room for the month at all.
+    fits: bool,
+}
+const DATE: f32 = 34.0;
+const SPLIT: f32 = 22.0;
+const FOCUS: f32 = 52.0;
+const AROUND: f32 = PAD + 32.0 + 10.0 + SPLIT + DATE + 8.0 + FOCUS + PAD - 6.0;
+fn month_height(events: usize) -> f32 {
+    6.0 + 34.0 + 22.0 + WEEKS as f32 * 40.0 + 8.0 + events as f32 * EVENT + 8.0 + 40.0
+}
+fn below(st: &State, ctx: Ctx) -> Below {
+    let room = crate::layout::room(st, ctx) - AROUND;
     let n = st.note_rows().len();
-    let around = PAD * 2.0 + 32.0 + 10.0;
-    let list = if n > 0 { n as f32 * row_height(Tab::Notes) } else { 118.0 };
-    (around, list.min(LIST_MOST).min(crate::layout::room(st, ctx) - around))
+    let (least, list) = match n {
+        0 if st.notes_denied => (118.0, 118.0),
+        0 => (56.0, 118.0),
+        n => (row_height(Tab::Notes), (n as f32 * row_height(Tab::Notes)).min(LIST_MOST)),
+    };
+    let fits = room >= least + month_height(1);
+    let most = ((room - least - month_height(0)) / EVENT).max(1.0) as usize;
+    let month = (fits && st.cfg.status.month).then(|| st.agenda(st.day).len().clamp(1, EVENTS).min(most));
+    Below { list: list.min(room - month.map_or(0.0, month_height)).max(least), month, fits }
 }
 pub fn notices_size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let (around, list) = notices_parts(st, ctx);
-    (360.0, around + list)
+    let b = below(st, ctx);
+    (384.0, AROUND + b.list + b.month.map_or(0.0, month_height))
 }
-/// The panel of the bell: the notifications and nothing else.
+/// The panel of the clock and the bell, as Windows has it.
 pub fn notices(ui: &mut Ui) {
     let (st, c, quiet) = (ui.st, ui.c, ui.st.cfg.alerts.do_not_disturb);
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let parts = below(st, ui.ctx);
+    let whole = ui.p.area();
+    let mut a = whole.inset(PAD, PAD);
     let mut head = a.cut_top(32.0);
     a.cut_top(10.0);
     let n = st.note_rows().len();
@@ -610,20 +633,65 @@ pub fn notices(ui: &mut Ui) {
     } else {
         ui.plate(b, 9.0, c.track);
     }
-    ui.bell(b, 16.0, quiet, false, if quiet { c.on_fill } else { c.text });
+    // It says what the button does, and its colour whether that is so.
+    ui.bell(b, 16.0, true, false, if quiet { c.on_fill } else { c.text });
     let label = tr("Do not disturb");
     let s = ui.spot(b, label, 9.0, Act::Set(std::rc::Rc::new(|c| c.alerts.do_not_disturb ^= true)));
     s.role = Role::Toggle(quiet);
     s.tip = Some(label.into());
     ui.text(tr("Notifications"), head, 14.0, 600, c.text);
+    let list = a.cut_top(parts.list);
     if n > 0 {
-        ui.out.body = Some((a, n as f32 * row_height(Tab::Notes)));
+        ui.out.body = Some((list, n as f32 * row_height(Tab::Notes)));
     } else if st.notes_denied {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 36.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-        ui.button(a.cut_bottom(32.0).center(160.0, 32.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+        ui.empty(rect(list.x, list.y, list.w, list.h - 36.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+        let b = rect(list.x, list.bottom() - 32.0, list.w, 32.0).center(160.0, 32.0);
+        ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
     } else {
-        ui.empty(a, g::BELL, tr("No notifications"), "");
+        ui.center(tr("No notifications"), list, 13.0, 400, c.text);
     }
+
+    let line = a.cut_top(SPLIT);
+    ui.p.fill(rect(whole.x, line.cy() - 2.0, whole.w, 1.0), 0.0, c.track);
+    let mut date = a.cut_top(DATE);
+    let b = date.cut_right(28.0).center(28.0, 28.0);
+    ui.plate(b, 9.0, c.track);
+    let open = parts.month.is_some();
+    ui.p.icon(if open { g::DOWN } else { g::UP }, b, 10.0, c.text);
+    // On a screen too low for both the month has a panel of its own.
+    let act = if parts.fits { Act::Set(std::rc::Rc::new(|c| c.status.month ^= true)) } else { Act::Open(What::Calendar) };
+    let s = ui.spot(b, tr("Calendar"), 9.0, act);
+    s.role = Role::Toggle(open);
+    s.tip = Some(if open { ours("Hide the calendar", "Skrýt kalendář") } else { ours("Show the calendar", "Zobrazit kalendář") }.into());
+    ui.text(&st.long_date(st.today()), date, 14.0, 400, c.text);
+    if let Some(events) = parts.month {
+        let mut m = a.cut_top(month_height(events));
+        m.cut_top(6.0);
+        calendar(ui, m, events, Some(WEEKS));
+    }
+    a.cut_top(8.0);
+    focus(ui, rect(a.x, a.y, a.w, FOCUS));
+}
+/// How long to focus, and the button for it. While something runs, how far that is.
+fn focus(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    if st.timer.is_some() {
+        return timer(ui, r);
+    }
+    let mut a = r.inset(0.0, 10.0);
+    let now = st.cfg.home.focus_minutes;
+    let to = |n: i64| Act::Set(std::rc::Rc::new(move |c| c.home.focus_minutes = n));
+    // In steps of five, also from a number in between.
+    let (less, more) = (((now - 1) / 5 * 5).max(5), (now / 5 * 5 + 5).min(240));
+    let text = format!("{now} {}", tr("min"));
+    let b = a.cut_left(32.0);
+    ui.button(b, Some(g::REMOVE), "", Kind::Normal, to(less)).label = ours("Focus for less time", "Kratší soustředění").into();
+    ui.center(&text, a.cut_left(76.0), 14.0, 600, c.text);
+    let b = a.cut_left(32.0);
+    ui.button(b, Some(g::ADD), "", Kind::Normal, to(more)).label = ours("Focus for more time", "Delší soustředění").into();
+    let label = tr("Focus");
+    let w = ui.p.measure(label, 13.0, 600) + 46.0;
+    ui.button(a.cut_right(w), Some(g::PLAY), label, Kind::Normal, Act::Focus);
 }
 
 /// `fixed`: so many weeks of the whole month, whatever is chosen for the panel of the pill.
@@ -810,6 +878,26 @@ mod tests {
         let out = easel.draw(&st, ctx, notices_size(&st, ctx), notices);
         let (r, quiet) = (clear(&out).unwrap(), out.spots.iter().find(|s| matches!(s.role, Role::Toggle(_))).unwrap().r);
         assert!(r.bottom() <= out.body.unwrap().0.y && quiet.right() < r.x);
+    }
+    #[test]
+    fn the_panel_of_the_clock_fits_with_and_without_its_month() {
+        let easel = Easel::new();
+        for (h, many) in [(1080.0, 0), (1080.0, 40), (768.0, 3), (617.0, 3), (540.0, 0)] {
+            let (ctx, mut st) = (screen(h), state());
+            st.notes = notes(many);
+            let days = |st: &State| {
+                let size = notices_size(st, ctx);
+                assert!(size.1 <= crate::layout::room(st, ctx), "{} on {h}", size.1);
+                let out = easel.draw(st, ctx, size, notices);
+                assert!(out.spots.iter().all(|s| s.r.bottom() <= size.1) && out.spots.iter().any(|s| matches!(s.act, Act::Focus)));
+                (out.spots.iter().filter(|s| matches!(s.act, Act::Day(_)) && matches!(s.role, Role::Radio(_))).count(), size.1)
+            };
+            let open = days(&st);
+            st.cfg.status.month = false;
+            let folded = days(&st);
+            assert_eq!(folded.0, 0);
+            assert!(h < 700.0 || open.0 == 42 && open.1 > folded.1, "{open:?} on {h}");
+        }
     }
     #[test]
     fn older_ones_of_a_sender_wait_behind_the_newest() {
