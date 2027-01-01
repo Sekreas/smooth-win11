@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.19
+
+### Opravené
+- Tlačítko Nerušit v panelu oznámení ukazuje obyčejný zvonek, když je Nerušit vypnuté.
+
 ## 0.7.18
 
 ### Změněné
