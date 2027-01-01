@@ -786,6 +786,10 @@ pub fn rests_on(h: isize, free: RECT) -> bool {
     let small = unsafe { !IsIconic(w).as_bool() && !IsZoomed(w).as_bool() };
     small && seen(w).is_some_and(|r| (r.bottom - free.bottom).abs() <= 2 && r.left < free.right && r.right > free.left)
 }
+/// Windows that were put on a part of the screen with Windows' own means.
+pub fn snapped() -> Vec<isize> {
+    all().into_iter().filter(|h| unsafe { IsWindowVisible(*h).as_bool() && IsWindowArranged(*h).as_bool() }).map(id).collect()
+}
 /// Windows that ended at our bar end at the taskbar of Windows now. Windows moves those that lie against an edge along with
 /// the room there is, as if they had reached all the way down, and that leaves a gap. It does so when it likes.
 pub fn end_at_taskbar(all: &[isize]) {

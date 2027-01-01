@@ -50,6 +50,8 @@ pub fn give_back() {
     taskbar::restore();
     if let Some(rooms) = rooms {
         rooms.follow_soon();
+        // Nobody can say any more which of them ended at our bar.
+        smooth_platform::wins::end_at_taskbar(&smooth_platform::wins::snapped());
     }
 }
 
