@@ -859,6 +859,8 @@ pub struct Status {
     pub two_lines: bool,
     /// A click on the clock opens the calendar, and not all that the pill has.
     pub calendar: bool,
+    /// The month is open below the notifications there.
+    pub month: bool,
     pub hidden: Vec<Symbol>,
     pub battery_percent: Percentage,
     /// A ring for the battery of each device that is connected without a cable.
@@ -1215,6 +1217,7 @@ impl Default for Status {
             date: DateShows::Windows,
             two_lines: true,
             calendar: false,
+            month: true,
             hidden: vec![],
             battery_percent: Percentage::Always,
             devices: false,

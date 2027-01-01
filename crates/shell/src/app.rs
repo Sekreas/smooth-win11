@@ -2927,7 +2927,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home | What::Calendar => {
+            What::Home | What::Calendar | What::Notices => {
                 // Without the music card there would be no button to leave them.
                 if !self.st.cfg.home.media && self.st.tab == Tab::Lyrics {
                     self.st.tab = Tab::Stash;
@@ -2958,7 +2958,6 @@ impl App {
                     _ => {}
                 }
             }
-            What::Notices => self.st.unfolded = None,
             What::Folder(f) => jobs::list_folder(&self.link, f.clone()),
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
