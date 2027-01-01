@@ -30,6 +30,8 @@ pub struct Icon {
     pub hidden: bool,
     callback: u32,
     version: u32,
+    /// Taken over from Explorer. Its program has not said anything itself.
+    second_hand: bool,
 }
 
 impl Icon {
@@ -221,6 +223,7 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 (o.hwnd, o.uid) = (r.hwnd, r.uid);
             }
             if r.flags & NIF_MESSAGE.0 != 0 {
+                o.second_hand = false;
                 o.callback = r.callback;
             }
             if r.flags & NIF_TIP.0 != 0 {
@@ -682,8 +685,12 @@ fn take_in(icons: &mut Vec<Icon>, found: Vec<crate::missed::Missed>, pid: impl F
             guid: m.guid,
         };
         let key = pin_key(&r, m.guid != 0);
+        // Another process of the same program may have it.
+        if icons.iter().any(|i| i.pin_key == key || i.matches(m.guid, m.hwnd, m.uid)) {
+            continue;
+        }
         let way = crate::missed::way(&key).unwrap_or_default();
-        icons.push(Icon { hwnd: m.hwnd, uid: m.uid, guid: m.guid, pin_key: key, tip: m.tip, image: Some(m.image.into()), hidden: false, callback: way.0, version: way.1 });
+        icons.push(Icon { hwnd: m.hwnd, uid: m.uid, guid: m.guid, pin_key: key, tip: m.tip, image: Some(m.image.into()), hidden: false, callback: way.0, version: way.1, second_hand: true });
     }
     icons.len() != before
 }
@@ -819,7 +826,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     back = first == Some(h);
                 }
                 HOST.with_borrow(|host| {
-                    let all = host.iter().flat_map(|host| &host.icons).filter(|i| i.callback != 0);
+                    let all = host.iter().flat_map(|host| &host.icons).filter(|i| i.callback != 0 && !i.second_hand);
                     crate::missed::learn(all.map(|i| (i.pin_key.clone(), (i.callback, i.version, crate::wins::class(hwnd(i.hwnd))))));
                 });
                 let mut ask = vec![];
@@ -1097,6 +1104,9 @@ mod tests {
         assert!(take_in(&mut icons, vec![missed(21, 7)], pid));
         assert!(icons[1].available() && icons[1].tip == "Driver" && !reachable(&icons[1]));
         assert!(!take_in(&mut icons, vec![missed(21, 7)], pid), "only once");
+        let named = |hwnd| crate::missed::Missed { guid: 5, ..missed(hwnd, 1) };
+        assert!(take_in(&mut icons, vec![named(31), named(41), named(51)], pid));
+        assert_eq!(icons.len(), 3, "one icon, however many processes");
     }
     #[test]
     fn life_of_an_icon() {

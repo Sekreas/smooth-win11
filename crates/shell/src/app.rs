@@ -181,12 +181,14 @@ const TINTS: &str = "badge-colours.json";
 const ORDER: &str = "arranged.json";
 /// When we ended, and the badges at that time.
 type KeptBadges = (i64, Vec<KeptBadge>);
-/// A window, its process, width, height and picture, its app in small letters, and what the taskbar of Windows said of that.
-type KeptBadge = (isize, u32, u32, u32, Vec<u8>, String, Option<String>);
+/// A window, its process, width, height and picture, its app with its name, and what the taskbar of Windows said of that.
+type KeptBadge = (isize, u32, u32, u32, Vec<u8>, (String, String), Option<String>);
+/// An app with its name, and what the taskbar of Windows said of it.
+type Said = ((String, String), Option<String>);
 
 /// Programs say what is on their badge only when that changes. After an update those we had are still true, and later as long
 /// as the taskbar of Windows says the same as it did. Also returns what it said, by window.
-fn kept_badges(worn: &badges::Numbers) -> (tray::Badges, HashMap<isize, (String, Option<String>)>) {
+fn kept_badges(now: impl Fn(&str, &str) -> Option<String>) -> (tray::Badges, HashMap<isize, Said>) {
     let path = file(BADGES);
     let (at, all): KeptBadges = store::load(&path);
     let _ = std::fs::remove_file(path);
@@ -195,7 +197,7 @@ fn kept_badges(worn: &badges::Numbers) -> (tray::Badges, HashMap<isize, (String,
     let sound = |b: &KeptBadge| b.4.len() == b.2 as usize * b.3 as usize * 4 && wins::exists(b.0) && wins::pid(util::hwnd(b.0)) == b.1;
     let (mut pictures, mut said) = (tray::Badges::new(), HashMap::new());
     for (window, _, w, h, bgra, app, says) in all.into_iter().filter(sound) {
-        if worn.get(&app) == says.as_ref() && (fresh || says.is_some()) {
+        if now(&app.0, &app.1) == says && (fresh || says.is_some()) {
             pictures.insert(window, os::image::Pixels { w, h, bgra }.into());
             said.insert(window, (app, says));
         }
@@ -333,7 +335,7 @@ pub struct App {
     marks: tray::Badges,
     /// Of the badges from before we started: their apps, and what the taskbar of Windows said of them then. Their programs may
     /// only talk to that one now.
-    worn_then: HashMap<isize, (String, Option<String>)>,
+    worn_then: HashMap<isize, Said>,
     /// The music stopped because somebody focuses.
     hushed: bool,
     /// The window whose conversation is being read, and its title.
@@ -523,11 +525,11 @@ impl App {
         st.opened = kept_order();
         let arranged = !st.opened.is_empty();
         // The icons are to be in their places when they come into view, with what they wear. Explorer may be busy or not be there.
-        let (theirs, worn) = buttons.recv_timeout(Duration::from_millis(900)).unwrap_or_default();
+        st.worn = buttons.recv_timeout(Duration::from_millis(900)).unwrap_or_default();
+        let theirs = st.worn.order.clone();
         drop(buttons);
         let placed = !theirs.is_empty();
-        let (marks, worn_then) = kept_badges(&worn);
-        st.worn = worn;
+        let (marks, worn_then) = kept_badges(|app, name| st.says_as(app, name));
         // What came before there was such a list is old news.
         st.seen.entry(String::new()).or_insert_with(util::now);
         st.contrast = util::contrast();
@@ -1942,9 +1944,10 @@ impl App {
             }
             // Whoever writes may not be done yet.
             Msg::DataChanged => self.after(Tick::Reread, 300),
-            Msg::Buttons((ids, worn)) => {
-                st.worn = worn;
-                let old: Vec<isize> = self.worn_then.iter().filter(|(_, (app, says))| st.worn.get(app) != says.as_ref()).map(|s| *s.0).collect();
+            Msg::Buttons(all) => {
+                let ids = all.order.clone();
+                st.worn = all;
+                let old: Vec<isize> = self.worn_then.iter().filter(|(_, (app, says))| st.says_as(&app.0, &app.1) != *says).map(|s| *s.0).collect();
                 for w in old {
                     self.worn_then.remove(&w);
                     self.marks.remove(&w);
@@ -1953,7 +1956,8 @@ impl App {
                 }
                 self.dirty |= topic::APPS;
                 // Explorer did not answer before.
-                if !std::mem::replace(&mut self.placed, true) {
+                if !self.placed && !ids.is_empty() {
+                    self.placed = true;
                     self.as_windows = Some((ids, Instant::now() + Duration::from_secs(30)));
                     self.windows();
                 }
@@ -4096,8 +4100,8 @@ impl App {
         self.end_peek();
         wins::let_banner();
         // The next copy reads them as soon as it may start.
-        let app = |w: &isize| self.st.owner.get(w).map(|id| id.to_lowercase()).unwrap_or_default();
-        let badges = self.marks.iter().map(|(w, p)| (*w, wins::pid(util::hwnd(*w)), p.w, p.h, p.bgra.clone(), app(w), self.st.worn.get(&app(w)).cloned())).collect();
+        let app = |w: &isize| self.st.owner.get(w).map(|id| (id.clone(), self.st.app_name(id))).unwrap_or_default();
+        let badges = self.marks.iter().map(|(w, p)| (*w, wins::pid(util::hwnd(*w)), p.w, p.h, p.bgra.clone(), app(w), self.st.says(&app(w).0))).collect();
         let _ = self.writer.save(file(BADGES), &(util::now(), badges) as &KeptBadges);
         let st = &self.st;
         let mut icons: Vec<(isize, u32)> = st.opened.iter().map(|h| (*h, wins::pid(util::hwnd(*h)))).collect();

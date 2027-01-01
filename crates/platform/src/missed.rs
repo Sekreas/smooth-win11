@@ -81,6 +81,12 @@ fn there(hwnd_: isize, uid: u32, guid: u128) -> bool {
     unsafe { Shell_NotifyIconGetRect(&i) }.is_ok()
 }
 
+/// Which of the windows has the icon: of the class that had it before, or of one that is called so.
+fn likely(classes: &[String], known: Option<&str>) -> usize {
+    let named = |c: &String| ["notifyicon", "tray"].iter().any(|n| c.to_lowercase().contains(n));
+    classes.iter().position(|c| known == Some(c)).filter(|i| named(&classes[*i])).or_else(|| classes.iter().position(named)).or_else(|| classes.iter().position(|c| known == Some(c))).unwrap_or(0)
+}
+
 /// Look for icons that we have missed. `windows`: of the programs without an icon here. Asks Explorer, so it takes a while.
 pub fn find(windows: Vec<isize>) -> Vec<Missed> {
     let names = util::process_names();
@@ -93,24 +99,28 @@ pub fn find(windows: Vec<isize>) -> Vec<Missed> {
     }
     let (mut out, mut log) = (Vec::<Missed>::new(), String::new());
     for n in noted() {
-        for (path, _, windows) in programs.values().filter(|p| is_program(&n.exe, p.0.as_deref(), &p.1)) {
-            let by_number = windows.iter().copied().find(|w| there(*w, n.uid, 0));
-            // One that is named by its GUID may be asked for without its window. Then it is the one that had it before.
-            let by_guid = || {
-                let known = MEMORY.lock().unwrap().get(&format!("guid:{:032x}", n.guid)).map(|m| m.2.clone());
-                let first = || windows.iter().copied().find(|w| known.as_ref().is_some_and(|c| *c == crate::wins::class(hwnd(*w)))).or(windows.first().copied());
-                (n.guid != 0 && there(0, 0, n.guid)).then(first).flatten()
-            };
-            let owner = by_number.or_else(by_guid);
-            log += &format!("{}\t{}\t{:032x}\t{}\t{} windows\t{}\n", n.exe, n.uid, n.guid, n.tip, windows.len(), if owner.is_some() { "there" } else { "not there" });
-            let Some(w) = owner.filter(|w| !out.iter().any(|o| (o.hwnd, o.uid, o.guid) == (*w, n.uid, n.guid))) else { continue };
-            let drawn = n.picture.as_ref().and_then(|b| image::decode(b, 64).ok());
-            let Some(image) = drawn.or_else(|| crate::wins::icon(w)).or_else(|| crate::apps::icon(path.as_ref()?, 32, false)) else {
-                log += "\tno picture\n";
-                continue;
-            };
-            out.push(Missed { hwnd: w, uid: n.uid, guid: n.guid, tip: n.tip.clone(), image });
+        // A browser, and whatever is made of one, is many processes. One of them has the icon.
+        let all: Vec<_> = programs.values().filter(|p| is_program(&n.exe, p.0.as_deref(), &p.1)).collect();
+        let windows: Vec<isize> = all.iter().flat_map(|p| p.2.iter().copied()).collect();
+        if windows.is_empty() {
+            continue;
         }
+        // One that is named by its GUID may be asked for without its window.
+        let by_guid = || {
+            let known = way(&format!("guid:{:032x}", n.guid)).map(|w| w.2);
+            let classes: Vec<String> = windows.iter().map(|w| crate::wins::class(hwnd(*w))).collect();
+            (n.guid != 0 && there(0, 0, n.guid)).then(|| windows[likely(&classes, known.as_deref())])
+        };
+        let owner = windows.iter().copied().find(|w| there(*w, n.uid, 0)).or_else(by_guid);
+        log += &format!("{}\t{}\t{:032x}\t{}\t{} processes, {} windows\t{}\n", n.exe, n.uid, n.guid, n.tip, all.len(), windows.len(), if owner.is_some() { "there" } else { "not there" });
+        let Some(w) = owner.filter(|w| !out.iter().any(|o| if n.guid != 0 { o.guid == n.guid } else { (o.hwnd, o.uid) == (*w, n.uid) })) else { continue };
+        let drawn = n.picture.as_ref().and_then(|b| image::decode(b, 64).ok());
+        let path = || all.iter().find_map(|p| p.0.as_ref());
+        let Some(image) = drawn.or_else(|| crate::wins::icon(w)).or_else(|| crate::apps::icon(path()?, 32, false)) else {
+            log += "\tno picture\n";
+            continue;
+        };
+        out.push(Missed { hwnd: w, uid: n.uid, guid: n.guid, tip: n.tip.clone(), image });
     }
     let _ = std::fs::write(util::data_dir().join("tray-missed.txt"), log);
     out
@@ -146,6 +156,14 @@ pub fn learn(all: impl Iterator<Item = (String, Way)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_window_with_the_icon_is_found() {
+        let all = ["crashpad_SessionEndWatcher", "Chrome_WidgetWin_1", "Electron_NotifyIconHostWindow", "ATL:1"].map(String::from);
+        assert_eq!(likely(&all, None), 2);
+        assert_eq!(likely(&all, Some("crashpad_SessionEndWatcher")), 2, "that was a guess");
+        assert_eq!(likely(&all[..2], Some("Chrome_WidgetWin_1")), 1);
+        assert_eq!(likely(&all[..2], Some("gone")), 0);
+    }
     #[test]
     fn a_program_is_known_by_what_windows_wrote_down() {
         let noted = r"{6D809377-6AF0-444B-8957-A3773F02200E}\NVIDIA Corporation\Display.exe";

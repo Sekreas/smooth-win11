@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.28
+
+### Opravené
+- Discord, Slack a další programy mají u hodin zase jen jednu ikonu.
+- Odznaky, třeba počet zpráv na Discordu, se mění i za běhu. Dosud se u programů spuštěných dřív než Smooth přečetly jen jednou při startu.
+
 ## 0.7.27
 
 ### Opravené
