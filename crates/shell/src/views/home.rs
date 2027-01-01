@@ -610,7 +610,7 @@ pub fn notices(ui: &mut Ui) {
     } else {
         ui.plate(b, 9.0, c.track);
     }
-    ui.bell(b, 16.0, true, false, if quiet { c.on_fill } else { c.text });
+    ui.bell(b, 16.0, quiet, false, if quiet { c.on_fill } else { c.text });
     let label = tr("Do not disturb");
     let s = ui.spot(b, label, 9.0, Act::Set(std::rc::Rc::new(|c| c.alerts.do_not_disturb ^= true)));
     s.role = Role::Toggle(quiet);
