@@ -7,6 +7,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Opravené
 - U hodin jsou i ikony programů, které je po startu Smooth znovu nepošlou, třeba NVIDIA. Smooth je převezme přímo z Windows.
+- Slack má po nové zprávě na odznaku číslo, ne jen tečku.
 
 ## 0.7.26
 

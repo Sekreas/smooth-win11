@@ -311,7 +311,9 @@ pub fn unread_in_title(title: &str) -> Option<String> {
     let first = t.strip_prefix('(').and_then(|t| t.split_once(')')).map(|t| t.0);
     let last = t.strip_suffix(')').and_then(|t| t.rsplit_once('(')).map(|t| t.1);
     let number = |s: &&str| !s.is_empty() && s.len() <= 4 && s.trim_end_matches('+').bytes().all(|b| b.is_ascii_digit());
-    first.into_iter().chain(last).find(number).and_then(badge_says)
+    // Slack writes "general (Channel) - Work - 2 new items - Slack".
+    let items = t.split(" - ").filter_map(|p| p.strip_suffix(" new items").or_else(|| p.strip_suffix(" new item"))).next();
+    first.into_iter().chain(last).chain(items).find(number).and_then(badge_says)
 }
 
 /// The same for the badge of an app. Discord names the picture it shows instead of the number on it, and counts those from 0:
@@ -345,8 +347,18 @@ mod tests {
 
     #[test]
     fn a_title_says_how_much_is_unread() {
-        let all = ["(3) Inbox", "general (Channel) - Work - Slack (1)", "general (Channel) - Slack", "Year (20261)", "(0) Chat", "(12+) Chat", "()"];
-        assert_eq!(all.map(unread_in_title), [Some("3".into()), Some("1".into()), None, None, None, Some("12".into()), None]);
+        let all = [
+            "(3) Inbox",
+            "general (Channel) - Work - Slack (1)",
+            "general (Channel) - Slack",
+            "Year (20261)",
+            "(0) Chat",
+            "(12+) Chat",
+            "()",
+            "general (Channel) - Work - 2 new items - Slack",
+            "some new item - Shop",
+        ];
+        assert_eq!(all.map(unread_in_title), [Some("3".into()), Some("1".into()), None, None, None, Some("12".into()), None, Some("2".into()), None]);
     }
     #[test]
     fn discord_counts_from_nothing() {

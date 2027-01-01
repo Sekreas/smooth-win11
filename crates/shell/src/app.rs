@@ -2616,7 +2616,7 @@ impl App {
                 self.as_windows = None;
             }
         }
-        *taskbar::WEB.lock().unwrap() = owner.iter().filter(|o| o.1.contains("._crx_")).map(|(h, id)| (*h, id.to_lowercase())).collect();
+        *taskbar::WEB.lock().unwrap() = owner.iter().filter(|o| o.1.contains("._crx_") || smooth_core::toast::names_conversations(o.1)).map(|(h, id)| (*h, id.to_lowercase())).collect();
         let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         if st.cfg.bar.recent > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
