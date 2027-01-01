@@ -723,19 +723,12 @@ pub fn fills(h: isize, monitor: isize) -> bool {
         IsZoomed(w).as_bool() || GetMonitorInfoW(m, &mut i).as_bool() && seen(w).is_some_and(|r| covers(r, i.rcWork))
     }
 }
-/// Has the screen been shared out, with a window on a half of it? What is in front decides: nothing is, once one of them
-/// takes all the room. `all` are front to back.
+/// Has the screen been shared out, with a window on a half of it? It has as long as there is one, also behind one that takes
+/// all the room: if that changed with what is in front, windows would have to change their size every time.
 /// `free`: what the bar leaves of the screen, whether that is kept free now or not.
 pub fn halved(all: &[isize], monitor: isize, free: RECT) -> bool {
-    for &h in all.iter().filter(|h| monitor_of(**h) == monitor && !cloaked(hwnd(**h))) {
-        if fills(h, monitor) {
-            return false;
-        }
-        if seen(hwnd(h)).is_some_and(|r| is_half(r, free)) {
-            return true;
-        }
-    }
-    fill_together(all.iter().copied(), monitor, free)
+    let parts: Vec<isize> = all.iter().copied().filter(|h| monitor_of(*h) == monitor && !cloaked(hwnd(*h)) && !fills(*h, monitor)).collect();
+    parts.iter().any(|h| seen(hwnd(*h)).is_some_and(|r| is_half(r, free))) || fill_together(parts.into_iter(), monitor, free)
 }
 /// From one end of the screen to the other, but only along one of its sides.
 fn is_half(r: RECT, q: RECT) -> bool {
@@ -752,7 +745,8 @@ fn fill_together(all: impl Iterator<Item = isize>, monitor: isize, free: RECT) -
         let w = hwnd(*h);
         unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor && !IsIconic(w).as_bool() && !cloaked(w) }
     };
-    let rects: Vec<RECT> = all.filter(there).filter_map(|h| seen(hwnd(h))).collect();
+    // One that takes all of it shares with nobody.
+    let rects: Vec<RECT> = all.filter(there).filter_map(|h| seen(hwnd(h))).filter(|r| !covers(*r, free)).collect();
     rects.len() > 1 && no_gaps(&rects, free)
 }
 /// A window that was put against the edge of the screen where the bar is ends at the bar from now on. Windows only does that
@@ -779,6 +773,37 @@ pub fn end_at_bar(h: isize, edge: Edge, screen: RECT, free: RECT, asked: Option<
         let _ = SetWindowPos(w, None, x, y, r - x, b - y, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         Some(is)
     }
+}
+/// A maximised window ends at the bar too, or gets all of the screen again. It stays maximised. Says whether it was asked to.
+pub fn fit_maximised(h: isize, edge: Edge, screen: RECT, free: RECT, at_bar: bool) -> bool {
+    let w = hwnd(h);
+    unsafe {
+        if !IsZoomed(w).as_bool() || IsIconic(w).as_bool() || cloaked(w) || fullscreen(h).is_some() {
+            return false;
+        }
+        let (Some(now), mut all) = (seen(w), RECT::default()) else { return false };
+        let Some((side, by)) = moved(now, edge, screen, free, at_bar).filter(|_| GetWindowRect(w, &mut all).is_ok()) else { return false };
+        match side {
+            Edge::Bottom => all.bottom += by,
+            Edge::Top => all.top += by,
+            Edge::Left => all.left += by,
+            Edge::Right => all.right += by,
+        }
+        let _ = SetWindowPos(w, None, all.left, all.top, all.right - all.left, all.bottom - all.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        true
+    }
+}
+/// How far the side of a maximised window where the bar is has to move. Not if it is somewhere else altogether.
+fn moved(r: RECT, edge: Edge, screen: RECT, free: RECT, at_bar: bool) -> Option<(Edge, i32)> {
+    const SLACK: i32 = 4;
+    let of = |r: RECT| match edge {
+        Edge::Bottom => r.bottom,
+        Edge::Top => r.top,
+        Edge::Left => r.left,
+        Edge::Right => r.right,
+    };
+    let (from, to) = if at_bar { (of(screen), of(free)) } else { (of(free), of(screen)) };
+    ((of(r) - from).abs() <= SLACK && from != to).then(|| (edge, to - of(r)))
 }
 /// Does a window end where that room does?
 pub fn rests_on(h: isize, free: RECT) -> bool {
@@ -1233,6 +1258,16 @@ mod tests {
         for other in [all, r(0, 0, 2560, 1380), r(300, 0, 1500, 1440), r(0, 0, 1280, 720), r(200, 200, 900, 900), r(0, 0, 300, 1440)] {
             assert!(!is_half(other, all), "{other:?}");
         }
+    }
+    #[test]
+    fn a_maximised_window_makes_room_and_takes_it_back() {
+        let r = |bottom| RECT { left: 0, top: 0, right: 2560, bottom };
+        let (screen, free) = (r(1440), r(1392));
+        assert_eq!(moved(r(1440), Edge::Bottom, screen, free, true), Some((Edge::Bottom, -48)));
+        assert_eq!(moved(r(1392), Edge::Bottom, screen, free, true), None, "it has already");
+        assert_eq!(moved(r(1392), Edge::Bottom, screen, free, false), Some((Edge::Bottom, 48)));
+        assert_eq!(moved(r(1440), Edge::Bottom, screen, free, false), None);
+        assert_eq!(moved(r(1000), Edge::Bottom, screen, free, false), None);
     }
     #[test]
     fn no_gap_is_left_above_the_taskbar() {
