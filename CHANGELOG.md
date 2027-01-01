@@ -5,7 +5,14 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.7.22
 
+### Nové
+- Pozadí za lištou má čtvrtou možnost „Půlky oken“: s oknem přes půlku obrazovky je vidět celý pás a lišta se neschová, při maximalizovaném okně se schová jako dřív.
+
+### Opravené
+- Ikony otevřených aplikací se po startu řadí podle toho, kdy byly aplikace spuštěny, jako ve Windows. Po restartu Smooth zůstanou ve stejném pořadí.
+
 ### Změněné
+- „Při maximalizaci“ zase platí jen pro maximalizovaná okna.
 - Oznámení a kalendář jsou dvě oddělené dlaždice s mezerou mezi nimi, jako ve Windows 11.
 
 ### Odebrané

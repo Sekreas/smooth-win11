@@ -701,12 +701,15 @@ fn bar(l: &mut List) {
     l.pick(tr("Islands"), "", &[(tr("Middle"), Layout::Middle), (tr("As in Windows"), Layout::Windows)].map(|(name, to)| (name, now == Some(to), layout(to))));
     l.pick(
         tr("Background behind the bar"),
-        ours(
-            "One strip of glass from side to side. When maximised: also when windows side by side fill the screen",
-            "Jeden pás skla od kraje ke kraji. Při maximalizaci: i když obrazovku zaplní okna vedle sebe",
-        ),
-        picks!(cfg.bar.backing, bar.backing; tr("Off") => Backing::Off, tr("When maximised") => Backing::Filled, tr("Always") => Backing::Always),
+        ours("One strip of glass from side to side", "Jeden pás skla od kraje ke kraji"),
+        picks!(cfg.bar.backing, bar.backing; tr("Off") => Backing::Off, tr("When maximised") => Backing::Filled, ours("Half windows", "Půlky oken") => Backing::Halves, tr("Always") => Backing::Always),
     );
+    if cfg.bar.backing == Backing::Halves {
+        l.note(ours(
+            "With a window on a half of the screen the strip is there, and the bar stays even if it hides when in the way. With a maximised window it does what \u{201c}Hide by itself\u{201d} says.",
+            "Když je okno přes půlku obrazovky, ukáže se celý pás a lišta se neschová, ani když se jinak skrývá při překážení. Při maximalizovaném okně platí nastavení skrývání.",
+        ));
+    }
     l.toggle(tr("Lock the layout"), "", cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
     // With the clock in the corner they always do, as in Windows.

@@ -492,7 +492,7 @@ impl Overlay {
     fn whole(&self, st: &State) -> bool {
         let wanted = match st.cfg.bar.backing {
             Backing::Off => false,
-            Backing::Filled => self.filled,
+            Backing::Filled | Backing::Halves => self.filled,
             Backing::Always => !self.kept_off,
         };
         wanted && self.side == Side::Here
