@@ -50,12 +50,18 @@ fn preview_rows<'a>(st: &State, ctx: Ctx, list: &[&'a Win]) -> (Vec<Vec<(&'a Win
     (rows, widest)
 }
 
+/// The windows of an app as their previews lie: in the order they were opened, whichever was used last.
+fn previewed<'a>(st: &'a State, id: &str, monitor: isize) -> Vec<&'a Win> {
+    let mut all = st.windows_on(id, monitor);
+    all.sort_by_key(|w| st.opened.iter().position(|o| *o == w.hwnd).unwrap_or(usize::MAX));
+    all
+}
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
         What::Weather => (400.0, WEATHER + forecast(st, max) as f32 * FORECAST),
         What::Windows(id) => {
-            let list = st.windows_on(id, ctx.monitor);
+            let list = previewed(st, id, ctx.monitor);
             let keys = if list.len() <= 1 && preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
             let (rows, wide) = preview_rows(st, ctx, &list);
             let high = rows.len() as f32 * (ROW + BETWEEN) - BETWEEN;
@@ -719,7 +725,7 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let st = ui.st;
-    let list = st.windows_on(id, ui.ctx.monitor);
+    let list = previewed(st, id, ui.ctx.monitor);
     let mut area = ui.p.area();
     // Of several windows nobody could tell which one the keys are about.
     if let Some(p) = preview_player(st, id).filter(|_| list.len() <= 1) {
@@ -898,6 +904,15 @@ mod tests {
         }
         st.cfg.bar.edge = Edge::Bottom;
         assert!(size(&st, Ctx { apps: 10, monitor: 1, w: 720.0, h: 1280.0 }, &what).0 <= 704.0);
+    }
+
+    #[test]
+    fn previews_keep_their_places() {
+        let mut st = example();
+        st.owner.insert(2, "Player".into());
+        st.wins.insert(0, Win { hwnd: 2, ..st.wins[0].clone() });
+        st.opened = vec![1, 2];
+        assert_eq!(previewed(&st, "Player", 1).iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1, 2], "the second one is in front");
     }
 
     fn example() -> State {

@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.29
+
+### Opravené
+- Náhledy oken jedné aplikace jsou v pořadí, v jakém jsi okna otevřel, a nepřeskakují podle toho, které bylo naposledy vepředu.
+- Mezera nad lištou Windows nezůstane ani po pádu Smooth.
+
 ## 0.7.28
 
 ### Opravené
