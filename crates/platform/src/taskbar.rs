@@ -379,39 +379,55 @@ pub fn beside_strip(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
 
 /// Nothing is read while a game is running.
 pub static REST: AtomicBool = AtomicBool::new(false);
+/// The windows of web apps, by their apps in small letters. How much is unread is only in their titles.
+pub static WEB: Mutex<Vec<(isize, String)>> = Mutex::new(vec![]);
+/// The apps of the buttons from left to right, and what those say that wear a badge.
+pub type Buttons = (Vec<String>, crate::badges::Numbers);
 /// Goes on reading the buttons of the taskbar of Windows. It only becomes see-through for us, so Explorer keeps them as ever.
-/// `order`: their apps from left to right, once. `badges`: what those say that wear one. A program that was there before
-/// us tells only Explorer.
-pub fn watch_buttons(order: crate::Post<Vec<String>>, badges: crate::Post<crate::badges::Numbers>) {
+/// A program that was there before us tells only Explorer of its badge. What is read first goes to whoever waits for it,
+/// and to `post` if nobody does; later it is only told what has changed.
+pub fn watch_buttons(post: crate::Post<Buttons>) -> std::sync::mpsc::Receiver<Buttons> {
+    let (tx, rx) = channel();
     crate::util::thread("buttons", move || {
-        let (mut known, mut last) = (false, Default::default());
+        let mut last: Option<crate::badges::Numbers> = None;
         let Ok(reader) = Reader::new() else { return };
         loop {
-            std::thread::sleep(Duration::from_millis(if known { 2000 } else { 300 }));
-            if REST.load(SeqCst) {
-                continue;
+            if last.is_some() {
+                std::thread::sleep(Duration::from_secs(1));
+                if REST.load(SeqCst) {
+                    continue;
+                }
             }
             // Without an answer, what was there stays.
             let Some(all) = reader.read().ok().filter(|a| !a.is_empty()) else {
-                std::thread::sleep(Duration::from_secs(1));
+                std::thread::sleep(Duration::from_millis(500));
                 continue;
             };
-            if !std::mem::replace(&mut known, true) {
-                let mut ids: Vec<String> = vec![];
-                for b in &all {
-                    if !ids.contains(&b.0) {
-                        ids.push(b.0.clone());
-                    }
+            let mut ids: Vec<String> = vec![];
+            for b in &all {
+                if !ids.contains(&b.0) {
+                    ids.push(b.0.clone());
                 }
-                order(ids);
             }
-            let now: crate::badges::Numbers = all.into_iter().filter_map(|(id, says)| Some((id.to_lowercase(), smooth_core::toast::badge_says(&says)?))).collect();
-            if now != last {
-                last.clone_from(&now);
-                badges(now);
+            let mut now: crate::badges::Numbers = all.into_iter().filter_map(|(id, says)| Some((id.to_lowercase(), smooth_core::toast::badge_says(&says)?))).collect();
+            let web = WEB.lock().unwrap().clone();
+            for (h, id) in web {
+                if let Some(n) = smooth_core::toast::unread_in_title(&crate::wins::title(h)) {
+                    now.entry(id).or_insert(n);
+                }
+            }
+            if last.as_ref() == Some(&now) {
+                continue;
+            }
+            let first = last.replace(now.clone()).is_none();
+            let news = (ids, now);
+            match first.then(|| tx.send(news.clone())) {
+                Some(Ok(())) => {}
+                _ => post(news),
             }
         }
     });
+    rx
 }
 struct Reader {
     ui: windows::Win32::UI::Accessibility::IUIAutomation,

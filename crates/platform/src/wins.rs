@@ -780,6 +780,36 @@ pub fn end_at_bar(h: isize, edge: Edge, screen: RECT, free: RECT, asked: Option<
         Some(is)
     }
 }
+/// Does a window end where that room does?
+pub fn rests_on(h: isize, free: RECT) -> bool {
+    let w = hwnd(h);
+    let small = unsafe { !IsIconic(w).as_bool() && !IsZoomed(w).as_bool() };
+    small && seen(w).is_some_and(|r| (r.bottom - free.bottom).abs() <= 2 && r.left < free.right && r.right > free.left)
+}
+/// Windows that ended at our bar end at the taskbar of Windows now. Windows moves those that lie against an edge along with
+/// the room there is, as if they had reached all the way down, and that leaves a gap. It does so when it likes.
+pub fn end_at_taskbar(all: &[isize]) {
+    let since = Instant::now();
+    while !all.is_empty() && since.elapsed() < Duration::from_millis(900) {
+        for h in all {
+            let w = hwnd(*h);
+            unsafe {
+                let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                let mut r = RECT::default();
+                let there = !IsZoomed(w).as_bool() && !IsIconic(w).as_bool() && GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut i).as_bool() && GetWindowRect(w, &mut r).is_ok();
+                let Some(by) = seen(w).filter(|_| there).and_then(|q| lowered(q, i.rcMonitor, i.rcWork)) else { continue };
+                let _ = SetWindowPos(w, None, r.left, r.top, r.right - r.left, r.bottom - r.top + by, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+}
+/// How much further down a window has to go to end where the taskbar begins. `None`: it does, there is none, or somebody has
+/// put the window elsewhere.
+fn lowered(r: RECT, screen: RECT, work: RECT) -> Option<i32> {
+    let (bar, by) = (screen.bottom - work.bottom, work.bottom - r.bottom);
+    (bar > 0 && by.abs() > 1 && by.abs() <= bar + bar / 2).then_some(by)
+}
 fn shortened(r: RECT, edge: Edge, screen: RECT, free: RECT) -> Option<RECT> {
     const SLACK: i32 = 10;
     let at = |a: i32, b: i32| (a - b).abs() <= SLACK;
@@ -1199,6 +1229,13 @@ mod tests {
         for other in [all, r(0, 0, 2560, 1380), r(300, 0, 1500, 1440), r(0, 0, 1280, 720), r(200, 200, 900, 900), r(0, 0, 300, 1440)] {
             assert!(!is_half(other, all), "{other:?}");
         }
+    }
+    #[test]
+    fn no_gap_is_left_above_the_taskbar() {
+        let r = |bottom| RECT { left: 0, top: 0, right: 1280, bottom };
+        let (screen, work) = (r(1440), r(1392));
+        assert_eq!([1344, 1440, 1392, 900].map(|b| lowered(r(b), screen, work)), [Some(48), Some(-48), None, None]);
+        assert_eq!(lowered(r(1392), screen, screen), None, "the next copy of ours has hidden it already");
     }
     #[test]
     fn a_window_at_the_edge_ends_at_the_bar() {

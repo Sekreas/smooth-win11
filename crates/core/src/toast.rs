@@ -305,6 +305,15 @@ pub fn about(window: &str, title: &str, body: &str) -> bool {
     name.chars().count() > 1 && (within(&title, name) || within(&body.to_lowercase(), &format!("#{name}")))
 }
 
+/// How much is unread in a web app that says so at the beginning or the end of its title, such as "(3) Inbox" or "Chat (3)".
+pub fn unread_in_title(title: &str) -> Option<String> {
+    let t = title.trim();
+    let first = t.strip_prefix('(').and_then(|t| t.split_once(')')).map(|t| t.0);
+    let last = t.strip_suffix(')').and_then(|t| t.rsplit_once('(')).map(|t| t.1);
+    let number = |s: &&str| !s.is_empty() && s.len() <= 4 && s.trim_end_matches('+').bytes().all(|b| b.is_ascii_digit());
+    first.into_iter().chain(last).find(number).and_then(badge_says)
+}
+
 /// What to write on a badge that a program describes in words, such as "8 notifications". Empty for one without a number.
 pub fn badge_says(text: &str) -> Option<String> {
     let text = text.trim();
@@ -323,6 +332,11 @@ pub fn badge_says(text: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_title_says_how_much_is_unread() {
+        let all = ["(3) Inbox", "general (Channel) - Work - Slack (1)", "general (Channel) - Slack", "Year (20261)", "(0) Chat", "(12+) Chat", "()"];
+        assert_eq!(all.map(unread_in_title), [Some("3".into()), Some("1".into()), None, None, None, Some("12".into()), None]);
+    }
     #[test]
     fn a_badge_in_words() {
         let is = |t: &str| badge_says(t);

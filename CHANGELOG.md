@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.25
+
+### Opravené
+- Po ukončení Smooth nezůstane mezi okny a lištou Windows mezera.
+- Ikony jsou po zapnutí hned v pořadí jako na liště Windows, nepřeskládají se až potom.
+- Odznaky jsou správně hned po zapnutí. Starý odznak z doby před vypnutím už nezůstane viset a webové aplikace, třeba Slack, ukážou číslo i místo tečky.
+- Při vypnutém monitoru se lišta Windows zbytečně nečte.
+
 ## 0.7.24
 
 ### Opravené
