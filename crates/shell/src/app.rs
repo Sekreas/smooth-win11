@@ -179,18 +179,28 @@ const SEEN: &str = "seen.json";
 const BADGES: &str = "badges.json";
 const TINTS: &str = "badge-colours.json";
 const ORDER: &str = "arranged.json";
-/// When we ended, and the badges at that time: window, its process, width, height and picture.
-type KeptBadges = (i64, Vec<(isize, u32, u32, u32, Vec<u8>)>);
+/// When we ended, and the badges at that time.
+type KeptBadges = (i64, Vec<KeptBadge>);
+/// A window, its process, width, height and picture, its app in small letters, and what the taskbar of Windows said of that.
+type KeptBadge = (isize, u32, u32, u32, Vec<u8>, String, Option<String>);
 
-/// Programs say what is on their badge only when that changes. After an update or a new start those we had are still true.
-fn kept_badges() -> tray::Badges {
+/// Programs say what is on their badge only when that changes. After an update those we had are still true, and later as long
+/// as the taskbar of Windows says the same as it did. Also returns what it said, by window.
+fn kept_badges(worn: &badges::Numbers) -> (tray::Badges, HashMap<isize, (String, Option<String>)>) {
     let path = file(BADGES);
     let (at, all): KeptBadges = store::load(&path);
     let _ = std::fs::remove_file(path);
     // Whoever was away for longer may have missed something.
-    let fresh = (0..=180).contains(&(util::now() - at));
-    let sound = |b: &(isize, u32, u32, u32, Vec<u8>)| b.4.len() == b.2 as usize * b.3 as usize * 4 && wins::exists(b.0) && wins::pid(util::hwnd(b.0)) == b.1;
-    all.into_iter().filter(|b| fresh && sound(b)).map(|(window, _, w, h, bgra)| (window, os::image::Pixels { w, h, bgra }.into())).collect()
+    let fresh = (0..=10).contains(&(util::now() - at));
+    let sound = |b: &KeptBadge| b.4.len() == b.2 as usize * b.3 as usize * 4 && wins::exists(b.0) && wins::pid(util::hwnd(b.0)) == b.1;
+    let (mut pictures, mut said) = (tray::Badges::new(), HashMap::new());
+    for (window, _, w, h, bgra, app, says) in all.into_iter().filter(sound) {
+        if worn.get(&app) == says.as_ref() && (fresh || says.is_some()) {
+            pictures.insert(window, os::image::Pixels { w, h, bgra }.into());
+            said.insert(window, (app, says));
+        }
+    }
+    (pictures, said)
 }
 
 /// The windows in the order of their icons when we ended, as far as they are still there. Only if somebody has moved one:
@@ -321,6 +331,9 @@ pub struct App {
     early: HashMap<(String, String, i64), i64>,
     /// The badges as they came from the programs.
     marks: tray::Badges,
+    /// Of the badges from before we started: their apps, and what the taskbar of Windows said of them then. Their programs may
+    /// only talk to that one now.
+    worn_then: HashMap<isize, (String, Option<String>)>,
     /// The music stopped because somebody focuses.
     hushed: bool,
     /// The window whose conversation is being read, and its title.
@@ -415,10 +428,14 @@ pub struct App {
     told: Option<String>,
     /// The apps on the taskbar of Windows when we began, and until when new names of apps are put where those are.
     as_windows: Option<(Vec<String>, Instant)>,
+    /// The order on the taskbar of Windows is known.
+    placed: bool,
     /// Somebody has moved an icon that is not pinned.
     pub arranged: bool,
     /// Windows that were asked to end at the bar, and where they were then.
     shortened: HashMap<isize, (i32, i32, i32, i32)>,
+    /// All that ever were.
+    cut: std::collections::HashSet<isize>,
     pub tray_click: Option<(usize, Instant)>,
     pub tray_hover: tray::Hover,
     /// Apps being started, how many windows each had before, and how many hops are left.
@@ -489,6 +506,8 @@ impl App {
         win::register()?;
         let host = win::host()?;
         let (link, rx) = Link::new(host);
+        // Asked now, while the rest gets ready.
+        let buttons = taskbar::watch_buttons(link.post(Msg::Buttons));
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
@@ -503,6 +522,12 @@ impl App {
         st.tints = store::load(&file(TINTS));
         st.opened = kept_order();
         let arranged = !st.opened.is_empty();
+        // The icons are to be in their places when they come into view, with what they wear. Explorer may be busy or not be there.
+        let (theirs, worn) = buttons.recv_timeout(Duration::from_millis(900)).unwrap_or_default();
+        drop(buttons);
+        let placed = !theirs.is_empty();
+        let (marks, worn_then) = kept_badges(&worn);
+        st.worn = worn;
         // What came before there was such a list is old news.
         st.seen.entry(String::new()).or_insert_with(util::now);
         st.contrast = util::contrast();
@@ -552,7 +577,8 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             early: HashMap::new(),
-            marks: kept_badges(),
+            marks,
+            worn_then,
             hushed: false,
             reading: Default::default(),
             sources: vec![],
@@ -605,7 +631,9 @@ impl App {
             failed: 0,
             unpainted: 0,
             told: None,
-            as_windows: None,
+            as_windows: (!theirs.is_empty()).then(|| (theirs, Instant::now() + Duration::from_secs(30))),
+            cut: Default::default(),
+            placed,
             arranged,
             shortened: HashMap::new(),
             tray_click: None,
@@ -656,7 +684,6 @@ impl App {
             os::steam::start(a.link.post(Msg::Steam));
         }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
-        taskbar::watch_buttons(a.link.post(Msg::Buttons), a.link.post(Msg::Worn));
         let link = a.link.clone();
         // To the very end.
         std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
@@ -1333,6 +1360,7 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                taskbar::REST.store(self.game || !on, Relaxed);
                 self.look_at_keyboard();
                 self.dirty |= topic::CLOCK;
                 if on {
@@ -1914,14 +1942,21 @@ impl App {
             }
             // Whoever writes may not be done yet.
             Msg::DataChanged => self.after(Tick::Reread, 300),
-            Msg::Worn(all) => {
-                st.worn = all;
+            Msg::Buttons((ids, worn)) => {
+                st.worn = worn;
+                let old: Vec<isize> = self.worn_then.iter().filter(|(_, (app, says))| st.worn.get(app) != says.as_ref()).map(|s| *s.0).collect();
+                for w in old {
+                    self.worn_then.remove(&w);
+                    self.marks.remove(&w);
+                    st.badges.remove(&w);
+                    tray::forget_badge(w);
+                }
                 self.dirty |= topic::APPS;
-            }
-            Msg::Buttons(ids) => {
-                // The list of apps may come later, and with it other names for some.
-                self.as_windows = Some((ids, Instant::now() + Duration::from_secs(30)));
-                self.windows();
+                // Explorer did not answer before.
+                if !std::mem::replace(&mut self.placed, true) {
+                    self.as_windows = Some((ids, Instant::now() + Duration::from_secs(30)));
+                    self.windows();
+                }
             }
             Msg::AppsChanged => {
                 self.apps_changed(1200);
@@ -2565,11 +2600,23 @@ impl App {
         let aged: Vec<(&str, &str)> = st.opened.iter().filter(|h| !st.away.contains(h)).map(|h| (owner[h].as_str(), st.owner.get(h).map_or("", |o| o))).collect();
         smooth_core::tasks::by_age(&mut st.order, &pins, &aged);
         if let Some((theirs, until)) = self.as_windows.as_ref().filter(|_| !self.arranged) {
-            smooth_core::tasks::follow(&mut st.order, &pins, theirs);
+            // Explorer may have other names for them than the list of apps, above all before that is there.
+            let ours = |t: &String| {
+                let tail = t.rsplit_once('}').map(|x| x.1.to_lowercase());
+                let is = |w: &&wins::Win| w.aumid.eq_ignore_ascii_case(t) || w.exe.eq_ignore_ascii_case(t) || tail.as_ref().is_some_and(|x| !x.is_empty() && w.exe.to_lowercase().ends_with(x));
+                if st.order.iter().any(|o| o.eq_ignore_ascii_case(t)) {
+                    t.clone()
+                } else {
+                    list.iter().find(is).map_or_else(|| t.clone(), |w| owner[&w.hwnd].clone())
+                }
+            };
+            let theirs: Vec<String> = theirs.iter().map(ours).collect();
+            smooth_core::tasks::follow(&mut st.order, &pins, &theirs);
             if Instant::now() > *until {
                 self.as_windows = None;
             }
         }
+        *taskbar::WEB.lock().unwrap() = owner.iter().filter(|o| o.1.contains("._crx_")).map(|(h, id)| (*h, id.to_lowercase())).collect();
         let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         if st.cfg.bar.recent > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
@@ -2674,7 +2721,7 @@ impl App {
         let changed = game != self.game;
         if changed {
             self.game = game;
-            taskbar::REST.store(game, Relaxed);
+            taskbar::REST.store(game || !self.visible, Relaxed);
             if game {
                 self.close_all();
                 self.take_keys();
@@ -2731,6 +2778,7 @@ impl App {
                 asked.extend(wins::end_at_bar(w.hwnd, s.edge, s.whole_rect(), s.free(&self.st), was).map(|r| (w.hwnd, r)));
             }
         }
+        self.cut.extend(asked.keys());
         self.shortened = asked;
     }
     /// Show as much of the bar on each screen as is wanted there.
@@ -3532,6 +3580,8 @@ impl App {
                         self.after(Tick::Save, 1000);
                     }
                 }
+                // Whoever speaks to us now is heard.
+                self.worn_then.retain(|w, _| all.get(w).is_some_and(|p| self.marks.get(w) == Some(p)));
                 self.marks = all;
                 self.dirty |= topic::APPS;
             }
@@ -4046,7 +4096,8 @@ impl App {
         self.end_peek();
         wins::let_banner();
         // The next copy reads them as soon as it may start.
-        let badges = self.marks.iter().map(|(w, p)| (*w, wins::pid(util::hwnd(*w)), p.w, p.h, p.bgra.clone())).collect();
+        let app = |w: &isize| self.st.owner.get(w).map(|id| id.to_lowercase()).unwrap_or_default();
+        let badges = self.marks.iter().map(|(w, p)| (*w, wins::pid(util::hwnd(*w)), p.w, p.h, p.bgra.clone(), app(w), self.st.worn.get(&app(w)).cloned())).collect();
         let _ = self.writer.save(file(BADGES), &(util::now(), badges) as &KeptBadges);
         let st = &self.st;
         let mut icons: Vec<(isize, u32)> = st.opened.iter().map(|h| (*h, wins::pid(util::hwnd(*h)))).collect();
@@ -4063,10 +4114,14 @@ impl App {
         tray::stop();
         smooth_platform::indicator::stop();
         self.tray_hover.end();
+        // Before the taskbar of Windows pushes them.
+        let free: Vec<_> = self.screens.iter().filter(|s| s.edge == Edge::Bottom).map(|s| s.free(&self.st)).collect();
+        let resting: Vec<isize> = self.cut.iter().copied().filter(|h| free.iter().any(|f| wins::rests_on(*h, *f))).collect();
         self.screens.clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
             self.rooms.clone().follow_soon();
+            wins::end_at_taskbar(&resting);
         }
     }
 

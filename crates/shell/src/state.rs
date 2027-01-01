@@ -1516,6 +1516,10 @@ impl State {
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
         // Slack is known without having said anything yet.
         let own = self.tints.get(&t.id).copied().or_else(|| t.id.to_lowercase().ends_with(".slack").then_some(0xe01e5a));
+        // A web app paints a mere dot where its title has the number.
+        let web = self.worn.get(&t.id.to_lowercase()).filter(|_| t.id.contains("._crx_"));
+        let picture = picture.filter(|_| web.is_none());
+        let own = own.or_else(|| web.filter(|_| self.wins.iter().any(|w| t.windows.contains(&w.hwnd) && w.title.contains("Slack"))).map(|_| 0xe01e5a));
         picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).or_else(|| self.waiting(t)).map(|n| Badge::Number(n, own)))
     }
     /// How many notifications of an open app came since it was last in front. A program tells its badge only when that changes,

@@ -615,12 +615,18 @@ unsafe extern "system" fn tasks_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 fn badges(change: impl FnOnce(&mut Badges) -> bool) {
     let news = HOST.with_borrow_mut(|host| {
         let host = host.as_mut()?;
+        FORGET.lock().unwrap().drain(..).for_each(|w| drop(host.badges.remove(&w)));
         change(&mut host.badges).then(|| (host.post.clone(), host.badges.clone()))
     });
     if let Some((post, all)) = news {
         post(Event::Badges(all));
     }
 }
+/// A badge that is no longer true, although its program did not tell us.
+pub fn forget_badge(window: isize) {
+    FORGET.lock().unwrap().push(window);
+}
+static FORGET: Mutex<Vec<isize>> = Mutex::new(vec![]);
 /// "Show badges on taskbar apps" in the settings of Windows.
 pub(crate) fn badges_wanted() -> bool {
     use windows::Win32::System::Registry::HKEY_CURRENT_USER;
