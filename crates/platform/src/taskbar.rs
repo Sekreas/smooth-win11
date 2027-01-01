@@ -377,53 +377,79 @@ pub fn beside_strip(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
     }
 }
 
-/// The buttons of the taskbar of Windows from left to right, and what they say about themselves: our bar follows their
-/// order. It only becomes see-through for us, so Explorer goes on keeping them.
-pub fn read_buttons(tell: crate::Post<Vec<String>>) {
+/// Nothing is read while a game is running.
+pub static REST: AtomicBool = AtomicBool::new(false);
+/// Goes on reading the buttons of the taskbar of Windows. It only becomes see-through for us, so Explorer keeps them as ever.
+/// `order`: their apps from left to right, once. `badges`: what those say that wear one. A program that was there before
+/// us tells only Explorer.
+pub fn watch_buttons(order: crate::Post<Vec<String>>, badges: crate::Post<crate::badges::Numbers>) {
     crate::util::thread("buttons", move || {
-        for wait in [300, 1500, 4000] {
-            std::thread::sleep(Duration::from_millis(wait));
-            let (ids, notes) = buttons().unwrap_or_default();
-            if !ids.is_empty() {
-                let _ = std::fs::write(data_dir().join("taskbar-buttons.txt"), notes);
-                tell(ids);
-                return;
+        let (mut known, mut last) = (false, Default::default());
+        let Ok(reader) = Reader::new() else { return };
+        loop {
+            std::thread::sleep(Duration::from_millis(if known { 2000 } else { 300 }));
+            if REST.load(SeqCst) {
+                continue;
+            }
+            // Without an answer, what was there stays.
+            let Some(all) = reader.read().ok().filter(|a| !a.is_empty()) else {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            };
+            if !std::mem::replace(&mut known, true) {
+                let mut ids: Vec<String> = vec![];
+                for b in &all {
+                    if !ids.contains(&b.0) {
+                        ids.push(b.0.clone());
+                    }
+                }
+                order(ids);
+            }
+            let now: crate::badges::Numbers = all.into_iter().filter_map(|(id, says)| Some((id.to_lowercase(), smooth_core::toast::badge_says(&says)?))).collect();
+            if now != last {
+                last.clone_from(&now);
+                badges(now);
             }
         }
     });
 }
-fn buttons() -> Result<(Vec<String>, String)> {
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-    use windows::Win32::UI::Accessibility::*;
-    let bar = crate::util::hwnd(main_bar());
-    let (mut found, mut notes) = (vec![], String::new());
-    unsafe {
-        let u: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
-        let all = u.CreateTrueCondition()?;
-        let list = u.ElementFromHandle(bar)?.FindAll(TreeScope_Descendants, &all)?;
-        for i in 0..list.Length()? {
-            let e = list.GetElement(i)?;
-            let about = e.CurrentAutomationId().unwrap_or_default().to_string();
-            let Some(id) = app_of_button(&about) else { continue };
-            let more = [e.CurrentName(), e.CurrentHelpText(), e.CurrentItemStatus()].map(|t| t.unwrap_or_default().to_string());
-            notes += &format!("{id}\t{}\n", more.join("\t"));
-            let parts = e.FindAll(TreeScope_Descendants, &all)?;
-            for k in 0..parts.Length()? {
-                let p = parts.GetElement(k)?;
-                let more = [p.CurrentClassName(), p.CurrentAutomationId(), p.CurrentName()].map(|t| t.unwrap_or_default().to_string());
-                notes += &format!("\t{}\n", more.join("\t"));
+struct Reader {
+    ui: windows::Win32::UI::Accessibility::IUIAutomation,
+    all: windows::Win32::UI::Accessibility::IUIAutomationCondition,
+    /// What is asked for at once, so that Explorer has to answer only one question.
+    wish: windows::Win32::UI::Accessibility::IUIAutomationCacheRequest,
+}
+impl Reader {
+    fn new() -> Result<Reader> {
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+        use windows::Win32::UI::Accessibility::*;
+        unsafe {
+            let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let wish = ui.CreateCacheRequest()?;
+            for p in [UIA_AutomationIdPropertyId, UIA_HelpTextPropertyId, UIA_BoundingRectanglePropertyId] {
+                wish.AddProperty(p)?;
             }
-            found.push((e.CurrentBoundingRectangle().map_or(0, |r| r.left), id.to_string()));
+            Ok(Reader { all: ui.CreateTrueCondition()?, ui, wish })
         }
     }
-    found.sort_by_key(|f| f.0);
-    let mut ids: Vec<String> = vec![];
-    for (_, id) in found {
-        if !ids.contains(&id) {
-            ids.push(id);
+    /// The app of each button and what it says about its badge, from left to right.
+    fn read(&self) -> Result<Vec<(String, String)>> {
+        let mut found = vec![];
+        unsafe {
+            let bar = self.ui.ElementFromHandle(crate::util::hwnd(main_bar()))?;
+            let list = bar.FindAllBuildCache(windows::Win32::UI::Accessibility::TreeScope_Descendants, &self.all, &self.wish)?;
+            for i in 0..list.Length()? {
+                let e = list.GetElement(i)?;
+                let about = e.CachedAutomationId().unwrap_or_default().to_string();
+                if let Some(id) = app_of_button(&about) {
+                    let says = e.CachedHelpText().unwrap_or_default().to_string();
+                    found.push((e.CachedBoundingRectangle().map_or(0, |r| r.left), (id.to_string(), says)));
+                }
+            }
         }
+        found.sort_by_key(|f| f.0);
+        Ok(found.into_iter().map(|f| f.1).collect())
     }
-    Ok((ids, notes))
 }
 /// Explorer names its buttons after their apps.
 fn app_of_button(s: &str) -> Option<&str> {

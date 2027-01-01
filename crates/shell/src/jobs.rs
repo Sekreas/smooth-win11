@@ -101,6 +101,8 @@ pub enum Msg {
     AppsChanged,
     /// The apps on the taskbar of Windows, from left to right.
     Buttons(Vec<String>),
+    /// What those wear as a badge.
+    Worn(os::badges::Numbers),
     /// Something was written in our own folder, by us or by somebody else.
     DataChanged,
     /// What is pinned to the Windows taskbar.

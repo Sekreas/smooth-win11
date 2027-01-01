@@ -7,6 +7,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Opravené
 - Přepínání mezi maximalizovaným oknem a půlkami už nemění velikost žádného okna, takže okna neprobliknou ani nezamrznou.
+- Odznaky se berou i přímo z lišty Windows, takže je vidět číslo u Discordu a dalších aplikací, které běžely dřív než Smooth.
 
 ## 0.7.23
 

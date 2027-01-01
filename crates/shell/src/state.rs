@@ -664,6 +664,8 @@ pub struct State {
     pub steam: Option<smooth_core::steam::Progress>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
+    /// What apps wear on the taskbar of Windows, by their ids in small letters.
+    pub worn: os::badges::Numbers,
     pub tasks: Vec<Task>,
     /// What the app whose menu is open offers in it.
     pub jumps: Vec<Group>,
@@ -906,6 +908,7 @@ impl State {
             progress: Default::default(),
             steam: None,
             numbers: Default::default(),
+            worn: Default::default(),
             agents: None,
             tasks: vec![],
             jumps: vec![],
@@ -1508,7 +1511,7 @@ impl State {
         if !self.cfg.bar.badges {
             return None;
         }
-        let number = |id: &str| self.numbers.get(&id.to_lowercase()).cloned();
+        let number = |id: &str| [&self.worn, &self.numbers].into_iter().find_map(|all| all.get(&id.to_lowercase())).cloned();
         let of_window = || self.wins.iter().filter(|w| t.windows.contains(&w.hwnd)).find_map(|w| number(&w.aumid));
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
         // Slack is known without having said anything yet.
@@ -1999,6 +2002,8 @@ pub mod tests {
         let slack = Task { id: "com.squirrel.slack.slack".into(), windows: vec![7], pinned: true };
         st.numbers = [(slack.id.clone(), "1".into())].into();
         assert!(st.badge(&slack) == Some(Badge::Number("1".into(), Some(0xe01e5a))), "it looks like the one Slack paints");
+        st.worn = [(slack.id.clone(), "8".into())].into();
+        assert!(st.badge(&slack) == Some(Badge::Number("8".into(), Some(0xe01e5a))), "the taskbar of Windows knows better");
         st.active = 7;
         assert!(st.badge(&task(&[7])).is_none(), "it is in front");
     }

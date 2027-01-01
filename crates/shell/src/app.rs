@@ -656,9 +656,7 @@ impl App {
             os::steam::start(a.link.post(Msg::Steam));
         }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
-        if !a.arranged {
-            taskbar::read_buttons(a.link.post(Msg::Buttons));
-        }
+        taskbar::watch_buttons(a.link.post(Msg::Buttons), a.link.post(Msg::Worn));
         let link = a.link.clone();
         // To the very end.
         std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
@@ -1916,6 +1914,10 @@ impl App {
             }
             // Whoever writes may not be done yet.
             Msg::DataChanged => self.after(Tick::Reread, 300),
+            Msg::Worn(all) => {
+                st.worn = all;
+                self.dirty |= topic::APPS;
+            }
             Msg::Buttons(ids) => {
                 // The list of apps may come later, and with it other names for some.
                 self.as_windows = Some((ids, Instant::now() + Duration::from_secs(30)));
@@ -2672,6 +2674,7 @@ impl App {
         let changed = game != self.game;
         if changed {
             self.game = game;
+            taskbar::REST.store(game, Relaxed);
             if game {
                 self.close_all();
                 self.take_keys();
