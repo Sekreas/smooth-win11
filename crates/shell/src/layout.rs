@@ -3,7 +3,7 @@ use crate::state::{Pill, State, What};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Corner, Edge, Island, Layout, Zone};
+use smooth_core::config::{AtRest, Backing, Bar, Corner, Edge, Island, Layout, Zone};
 use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -15,7 +15,15 @@ const END: f32 = 2.0;
 const MARGIN: f32 = 8.0;
 /// How deep the strip is that is kept free for the bar.
 pub fn strip(st: &State) -> f32 {
-    st.cfg.bar.distance + bar::PILL_H + 4.0
+    st.cfg.bar.distance + bar::PILL_H + spare(st)
+}
+/// What is free between the islands and the windows. One piece of glass at the very edge is as deep as the taskbar of Windows.
+fn spare(st: &State) -> f32 {
+    if st.cfg.bar.backing == Backing::Off {
+        4.0
+    } else {
+        2.0
+    }
 }
 
 /// Are there apps the bar of a screen has no room for?
@@ -25,7 +33,7 @@ pub fn more_apps(st: &State, sh: &Shared, mut ctx: Ctx) -> bool {
 }
 /// How far the islands move towards the edge to lie in the middle of the strip, when that is one piece of glass.
 pub fn sink(st: &State) -> f32 {
-    ((st.cfg.bar.distance - 4.0) / 2.0).round()
+    ((st.cfg.bar.distance - spare(st)) / 2.0).round()
 }
 
 /// Whether the islands go from right to left, as the taskbar of Windows does in such a language. An upright bar stays on the

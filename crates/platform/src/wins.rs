@@ -725,20 +725,17 @@ pub fn fills(h: isize, monitor: isize) -> bool {
 }
 /// Has the screen been shared out, with a window on a half of it? What is in front decides: nothing is, once one of them
 /// takes all the room. `all` are front to back.
-pub fn halved(all: &[isize], monitor: isize) -> bool {
-    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    if !unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut i) }.as_bool() {
-        return false;
-    }
+/// `free`: what the bar leaves of the screen, whether that is kept free now or not.
+pub fn halved(all: &[isize], monitor: isize, free: RECT) -> bool {
     for &h in all.iter().filter(|h| monitor_of(**h) == monitor && !cloaked(hwnd(**h))) {
         if fills(h, monitor) {
             return false;
         }
-        if seen(hwnd(h)).is_some_and(|r| is_half(r, i.rcWork)) {
+        if seen(hwnd(h)).is_some_and(|r| is_half(r, free)) {
             return true;
         }
     }
-    fill_together(all.iter().copied(), monitor)
+    fill_together(all.iter().copied(), monitor, free)
 }
 /// From one end of the screen to the other, but only along one of its sides.
 fn is_half(r: RECT, q: RECT) -> bool {
@@ -750,14 +747,51 @@ fn is_half(r: RECT, q: RECT) -> bool {
     all(y, qy) && part(x, qx) && !all(x, qx) || all(x, qx) && part(y, qy) && !all(y, qy)
 }
 /// Do several windows take all that room together, as two halves next to each other do?
-fn fill_together(all: impl Iterator<Item = isize>, monitor: isize) -> bool {
+fn fill_together(all: impl Iterator<Item = isize>, monitor: isize, free: RECT) -> bool {
     let there = |h: &isize| {
         let w = hwnd(*h);
         unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor && !IsIconic(w).as_bool() && !cloaked(w) }
     };
     let rects: Vec<RECT> = all.filter(there).filter_map(|h| seen(hwnd(h))).collect();
-    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    rects.len() > 1 && unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut i) }.as_bool() && no_gaps(&rects, i.rcWork)
+    rects.len() > 1 && no_gaps(&rects, free)
+}
+/// A window that was put against the edge of the screen where the bar is ends at the bar from now on. Windows only does that
+/// for maximised ones when it learns of the bar. Returns where the window is, if it goes further. If it was `asked` there
+/// before, it is not again.
+pub fn end_at_bar(h: isize, edge: Edge, screen: RECT, free: RECT, asked: Option<(i32, i32, i32, i32)>) -> Option<(i32, i32, i32, i32)> {
+    let w = hwnd(h);
+    unsafe {
+        if IsZoomed(w).as_bool() || IsIconic(w).as_bool() || cloaked(w) {
+            return None;
+        }
+        let now = seen(w)?;
+        let to = shortened(now, edge, screen, free)?;
+        let is = (now.left, now.top, now.right, now.bottom);
+        if asked == Some(is) {
+            return asked;
+        }
+        let mut all = RECT::default();
+        GetWindowRect(w, &mut all).ok()?;
+        // The invisible edges stay as wide as they are.
+        let (x, y) = (all.left + to.left - now.left, all.top + to.top - now.top);
+        let (r, b) = (all.right + to.right - now.right, all.bottom + to.bottom - now.bottom);
+        // Not waiting for a program that hangs.
+        let _ = SetWindowPos(w, None, x, y, r - x, b - y, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        Some(is)
+    }
+}
+fn shortened(r: RECT, edge: Edge, screen: RECT, free: RECT) -> Option<RECT> {
+    const SLACK: i32 = 10;
+    let at = |a: i32, b: i32| (a - b).abs() <= SLACK;
+    let (to, there) = match edge {
+        Edge::Bottom => (RECT { bottom: free.bottom, ..r }, at(r.bottom, screen.bottom)),
+        Edge::Top => (RECT { top: free.top, ..r }, at(r.top, screen.top)),
+        Edge::Left => (RECT { left: free.left, ..r }, at(r.left, screen.left)),
+        Edge::Right => (RECT { right: free.right, ..r }, at(r.right, screen.right)),
+    };
+    // What is full screen has no bar. Something small is a window of its own kind, such as a bubble at the edge.
+    let large = (to.right - to.left) * 5 >= screen.right - screen.left && (to.bottom - to.top) * 5 >= screen.bottom - screen.top;
+    (there && large && to != r && !covers(r, screen)).then_some(to)
 }
 /// Is every part of `q` in one of these? What is narrower than a few pixels is no gap: windows do not always meet exactly.
 fn no_gaps(rects: &[RECT], q: RECT) -> bool {
@@ -1165,6 +1199,18 @@ mod tests {
         for other in [all, r(0, 0, 2560, 1380), r(300, 0, 1500, 1440), r(0, 0, 1280, 720), r(200, 200, 900, 900), r(0, 0, 300, 1440)] {
             assert!(!is_half(other, all), "{other:?}");
         }
+    }
+    #[test]
+    fn a_window_at_the_edge_ends_at_the_bar() {
+        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let (screen, free) = (r(0, 0, 2560, 1440), r(0, 0, 2560, 1392));
+        let to = |w| shortened(w, Edge::Bottom, screen, free);
+        assert_eq!(to(r(0, 0, 1280, 1440)), Some(r(0, 0, 1280, 1392)));
+        assert_eq!(to(r(1280, 720, 2560, 1440)), Some(r(1280, 720, 2560, 1392)), "a quarter");
+        for w in [screen, r(0, 0, 1280, 1392), r(300, 300, 1500, 1420), r(300, 900, 1500, 1700), r(0, 1400, 2560, 1440)] {
+            assert_eq!(to(w), None, "{w:?}");
+        }
+        assert_eq!(shortened(r(0, 0, 1280, 1440), Edge::Left, screen, r(48, 0, 2560, 1440)), Some(r(48, 0, 1280, 1440)));
     }
     #[test]
     fn a_banner_is_wider_than_the_notification_centre() {

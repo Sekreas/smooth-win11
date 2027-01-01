@@ -366,6 +366,71 @@ pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edg
         }
 }
 
+/// What is left of `m` beside such a strip.
+pub fn beside_strip(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
+    let (s, all) = (strip_rect(m, edge, deep), strip_rect(m, Edge::Bottom, m.h));
+    match edge {
+        Edge::Bottom => RECT { bottom: s.top, ..all },
+        Edge::Top => RECT { top: s.bottom, ..all },
+        Edge::Left => RECT { left: s.right, ..all },
+        Edge::Right => RECT { right: s.left, ..all },
+    }
+}
+
+/// The buttons of the taskbar of Windows from left to right, and what they say about themselves: our bar follows their
+/// order. It only becomes see-through for us, so Explorer goes on keeping them.
+pub fn read_buttons(tell: crate::Post<Vec<String>>) {
+    crate::util::thread("buttons", move || {
+        for wait in [300, 1500, 4000] {
+            std::thread::sleep(Duration::from_millis(wait));
+            let (ids, notes) = buttons().unwrap_or_default();
+            if !ids.is_empty() {
+                let _ = std::fs::write(data_dir().join("taskbar-buttons.txt"), notes);
+                tell(ids);
+                return;
+            }
+        }
+    });
+}
+fn buttons() -> Result<(Vec<String>, String)> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Accessibility::*;
+    let bar = crate::util::hwnd(main_bar());
+    let (mut found, mut notes) = (vec![], String::new());
+    unsafe {
+        let u: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let all = u.CreateTrueCondition()?;
+        let list = u.ElementFromHandle(bar)?.FindAll(TreeScope_Descendants, &all)?;
+        for i in 0..list.Length()? {
+            let e = list.GetElement(i)?;
+            let about = e.CurrentAutomationId().unwrap_or_default().to_string();
+            let Some(id) = app_of_button(&about) else { continue };
+            let more = [e.CurrentName(), e.CurrentHelpText(), e.CurrentItemStatus()].map(|t| t.unwrap_or_default().to_string());
+            notes += &format!("{id}\t{}\n", more.join("\t"));
+            let parts = e.FindAll(TreeScope_Descendants, &all)?;
+            for k in 0..parts.Length()? {
+                let p = parts.GetElement(k)?;
+                let more = [p.CurrentClassName(), p.CurrentAutomationId(), p.CurrentName()].map(|t| t.unwrap_or_default().to_string());
+                notes += &format!("\t{}\n", more.join("\t"));
+            }
+            found.push((e.CurrentBoundingRectangle().map_or(0, |r| r.left), id.to_string()));
+        }
+    }
+    found.sort_by_key(|f| f.0);
+    let mut ids: Vec<String> = vec![];
+    for (_, id) in found {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok((ids, notes))
+}
+/// Explorer names its buttons after their apps.
+fn app_of_button(s: &str) -> Option<&str> {
+    let (is, id) = s.split_once(':')?;
+    Some(id.trim()).filter(|id| is.eq_ignore_ascii_case("appid") && !id.is_empty())
+}
+
 /// Current work area of `monitor` as `(left, top, right, bottom)`.
 pub fn work_area(monitor: isize) -> Option<(i32, i32, i32, i32)> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -508,6 +573,12 @@ mod tests {
                 DestroyWindow(h).unwrap();
             }
         }
+    }
+    #[test]
+    fn a_button_tells_its_app() {
+        assert_eq!(app_of_button("Appid: Microsoft.Windows.Explorer"), Some("Microsoft.Windows.Explorer"));
+        assert_eq!(app_of_button(r"Appid: {6D80}\OBS\obs64.exe"), Some(r"{6D80}\OBS\obs64.exe"));
+        assert_eq!([app_of_button("StartButton"), app_of_button("Appid: "), app_of_button("")], [None; 3]);
     }
     #[test]
     fn a_strip_lies_along_its_edge_and_is_known_when_it_is_lost() {

@@ -185,6 +185,12 @@ pub fn apart(tasks: Vec<Task>, opened: &[isize]) -> Vec<Task> {
     tasks.into_iter().flat_map(each).collect()
 }
 
+/// As on another bar, whose apps are `theirs`: pins first and in their order, then the apps that are there too, then the rest.
+pub fn follow(order: &mut [String], pins: &[String], theirs: &[String]) {
+    let at = |all: &[String], id: &str| all.iter().position(|o| o.eq_ignore_ascii_case(id)).unwrap_or(all.len());
+    order.sort_by_key(|id| (at(pins, id), at(theirs, id)));
+}
+
 /// Before `arrange`: what goes by another name now stays where it was, and new apps come in the order of their windows.
 /// `windows` are `(app id, its name until now)`, the oldest first.
 pub fn by_age(order: &mut Vec<String>, pins: &[String], windows: &[(&str, &str)]) {
@@ -606,6 +612,12 @@ mod tests {
         let list = left_out(w.into_iter());
         assert_eq!(list, [("chat".to_string(), Aside::Asked), ("game".into(), Aside::ClickThrough)]);
         assert_eq!(left_out(w.into_iter().rev()), list, "another window came to the front");
+    }
+    #[test]
+    fn apps_lie_as_on_the_other_bar() {
+        let mut o = s(&["x", "a", "n", "y", "b", "z"]);
+        follow(&mut o, &s(&["a", "b"]), &s(&["a", "Z", "q", "y", "b", "x"]));
+        assert_eq!(o.concat(), "abzyxn");
     }
     #[test]
     fn new_apps_come_by_age() {

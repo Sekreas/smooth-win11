@@ -178,7 +178,7 @@ const HABITS: &str = "habits.json";
 const SEEN: &str = "seen.json";
 const BADGES: &str = "badges.json";
 const TINTS: &str = "badge-colours.json";
-const ORDER: &str = "order.json";
+const ORDER: &str = "arranged.json";
 /// When we ended, and the badges at that time: window, its process, width, height and picture.
 type KeptBadges = (i64, Vec<(isize, u32, u32, u32, Vec<u8>)>);
 
@@ -193,7 +193,8 @@ fn kept_badges() -> tray::Badges {
     all.into_iter().filter(|b| fresh && sound(b)).map(|(window, _, w, h, bgra)| (window, os::image::Pixels { w, h, bgra }.into())).collect()
 }
 
-/// The windows in the order of their icons when we ended, as far as they are still there.
+/// The windows in the order of their icons when we ended, as far as they are still there. Only if somebody has moved one:
+/// else they lie as on the taskbar of Windows.
 fn kept_order() -> Vec<isize> {
     let all: Vec<(isize, u32)> = store::load(&file(ORDER));
     all.into_iter().filter(|(h, p)| wins::exists(*h) && wins::pid(util::hwnd(*h)) == *p).map(|w| w.0).collect()
@@ -412,6 +413,12 @@ pub struct App {
     unpainted: u32,
     /// What the pill of an upright bar has said last, see `State::pill_news`.
     told: Option<String>,
+    /// The apps on the taskbar of Windows when we began, and until when new names of apps are put where those are.
+    as_windows: Option<(Vec<String>, Instant)>,
+    /// Somebody has moved an icon that is not pinned.
+    pub arranged: bool,
+    /// Windows that were asked to end at the bar, and where they were then.
+    shortened: HashMap<isize, (i32, i32, i32, i32)>,
     pub tray_click: Option<(usize, Instant)>,
     pub tray_hover: tray::Hover,
     /// Apps being started, how many windows each had before, and how many hops are left.
@@ -495,6 +502,7 @@ impl App {
         st.seen = store::load(&file(SEEN));
         st.tints = store::load(&file(TINTS));
         st.opened = kept_order();
+        let arranged = !st.opened.is_empty();
         // What came before there was such a list is old news.
         st.seen.entry(String::new()).or_insert_with(util::now);
         st.contrast = util::contrast();
@@ -597,6 +605,9 @@ impl App {
             failed: 0,
             unpainted: 0,
             told: None,
+            as_windows: None,
+            arranged,
+            shortened: HashMap::new(),
             tray_click: None,
             tray_hover: Default::default(),
             starting: vec![],
@@ -645,6 +656,9 @@ impl App {
             os::steam::start(a.link.post(Msg::Steam));
         }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        if !a.arranged {
+            taskbar::read_buttons(a.link.post(Msg::Buttons));
+        }
         let link = a.link.clone();
         // To the very end.
         std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
@@ -1902,6 +1916,11 @@ impl App {
             }
             // Whoever writes may not be done yet.
             Msg::DataChanged => self.after(Tick::Reread, 300),
+            Msg::Buttons(ids) => {
+                // The list of apps may come later, and with it other names for some.
+                self.as_windows = Some((ids, Instant::now() + Duration::from_secs(30)));
+                self.windows();
+            }
             Msg::AppsChanged => {
                 self.apps_changed(1200);
             }
@@ -2420,7 +2439,9 @@ impl App {
         *wins::BARS.lock().unwrap() = self.screens.iter().map(|s| (s.area(&self.st), c.bar.edge)).collect();
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
-            s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
+            // Windows that share the screen end at the bar, and a maximised one gets all of it again.
+            let shared = c.bar.backing == Backing::Halves && s.filled && self.st.hide_on(s.m.id) == Hide::Covered;
+            s.reserve(&self.st, on && (shared || self.st.hide_on(s.m.id) == Hide::Never));
         }
     }
 
@@ -2543,6 +2564,12 @@ impl App {
         st.opened.extend(new.iter().map(|w| w.hwnd));
         let aged: Vec<(&str, &str)> = st.opened.iter().filter(|h| !st.away.contains(h)).map(|h| (owner[h].as_str(), st.owner.get(h).map_or("", |o| o))).collect();
         smooth_core::tasks::by_age(&mut st.order, &pins, &aged);
+        if let Some((theirs, until)) = self.as_windows.as_ref().filter(|_| !self.arranged) {
+            smooth_core::tasks::follow(&mut st.order, &pins, theirs);
+            if Instant::now() > *until {
+                self.as_windows = None;
+            }
+        }
         let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
         if st.cfg.bar.recent > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
@@ -2608,7 +2635,7 @@ impl App {
         for s in &self.screens {
             let reaches = |w: &wins::Win| wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             let all: Vec<isize> = in_sight(&self.st.wins, &behind).map(|w| w.hwnd).collect();
-            let halved = self.st.cfg.bar.backing == Backing::Halves && wins::halved(&all, s.m.id);
+            let halved = self.st.cfg.bar.backing == Backing::Halves && wins::halved(&all, s.m.id, s.free(&self.st));
             if halved {
                 shared_out.push(s.m.id);
             }
@@ -2624,6 +2651,7 @@ impl App {
                 covered.push(s.m.id);
             }
         }
+        let mut others = false;
         for s in &mut self.screens {
             // What is full screen has no bar next to it.
             let filled = match self.st.cfg.bar.backing {
@@ -2633,8 +2661,13 @@ impl App {
             } && !covered.contains(&s.m.id);
             if std::mem::replace(&mut s.filled, filled) != filled {
                 self.dirty |= topic::VIEW;
+                others = true;
             }
         }
+        if others && self.st.cfg.bar.backing == Backing::Halves {
+            self.reserve();
+        }
+        self.shorten(&behind);
         let front_is_game = !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
@@ -2679,6 +2712,29 @@ impl App {
             self.close_all();
         }
         self.aside();
+    }
+    /// Windows that share the screen end at the bar.
+    fn shorten(&mut self, behind: &[isize]) {
+        let c = &self.st.cfg;
+        let ours = c.bar.backing == Backing::Halves && c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
+        if !ours || !self.screens.iter().any(|s| s.filled) {
+            self.shortened.clear();
+            return;
+        }
+        // Not while somebody is moving one.
+        if util::pressed(windows::Win32::UI::Input::KeyboardAndMouse::VK_LBUTTON) {
+            self.after(Tick::Look, 200);
+            return;
+        }
+        let mut asked = HashMap::new();
+        for s in self.screens.iter().filter(|s| s.filled && self.st.hide_on(s.m.id) != Hide::Always) {
+            for w in in_sight(&self.st.wins, behind).filter(|w| w.monitor == s.m.id) {
+                let was = self.shortened.get(&w.hwnd).copied();
+                // One that cannot get smaller is asked once.
+                asked.extend(wins::end_at_bar(w.hwnd, s.edge, s.whole_rect(), s.free(&self.st), was).map(|r| (w.hwnd, r)));
+            }
+        }
+        self.shortened = asked;
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -3998,6 +4054,7 @@ impl App {
         let st = &self.st;
         let mut icons: Vec<(isize, u32)> = st.opened.iter().map(|h| (*h, wins::pid(util::hwnd(*h)))).collect();
         icons.sort_by_key(|(h, _)| st.owner.get(h).and_then(|id| st.order.iter().position(|o| o == id)).unwrap_or(usize::MAX));
+        icons.retain(|_| self.arranged);
         let _ = self.writer.save(file(ORDER), &icons);
         self.writer.finish();
         // From now on nobody is told that this copy is running, so another one can take its place.
