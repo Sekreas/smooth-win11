@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.24
+
+### Opravené
+- Přepínání mezi maximalizovaným oknem a půlkami už nemění velikost žádného okna, takže okna neprobliknou ani nezamrznou.
+
 ## 0.7.23
 
 ### Opravené

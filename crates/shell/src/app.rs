@@ -2439,9 +2439,7 @@ impl App {
         *wins::BARS.lock().unwrap() = self.screens.iter().map(|s| (s.area(&self.st), c.bar.edge)).collect();
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
-            // Windows that share the screen end at the bar, and a maximised one gets all of it again.
-            let shared = c.bar.backing == Backing::Halves && s.filled && self.st.hide_on(s.m.id) == Hide::Covered;
-            s.reserve(&self.st, on && (shared || self.st.hide_on(s.m.id) == Hide::Never));
+            s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
         }
     }
 
@@ -2651,7 +2649,6 @@ impl App {
                 covered.push(s.m.id);
             }
         }
-        let mut others = false;
         for s in &mut self.screens {
             // What is full screen has no bar next to it.
             let filled = match self.st.cfg.bar.backing {
@@ -2661,11 +2658,7 @@ impl App {
             } && !covered.contains(&s.m.id);
             if std::mem::replace(&mut s.filled, filled) != filled {
                 self.dirty |= topic::VIEW;
-                others = true;
             }
-        }
-        if others && self.st.cfg.bar.backing == Backing::Halves {
-            self.reserve();
         }
         self.shorten(&behind);
         let front_is_game = !covered.is_empty() && {
@@ -2713,7 +2706,8 @@ impl App {
         }
         self.aside();
     }
-    /// Windows that share the screen end at the bar.
+    /// Windows that share the screen end at the bar. No room is reserved for that: whenever it came or went, Windows would
+    /// make all maximised windows smaller or larger, and they would stand still for a moment.
     fn shorten(&mut self, behind: &[isize]) {
         let c = &self.st.cfg;
         let ours = c.bar.backing == Backing::Halves && c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial;
