@@ -723,6 +723,27 @@ pub fn fills(h: isize, monitor: isize) -> bool {
         IsZoomed(w).as_bool() || GetMonitorInfoW(m, &mut i).as_bool() && seen(w).is_some_and(|r| covers(r, i.rcWork))
     }
 }
+/// Do several windows take all that room together, as two halves next to each other do?
+pub fn fill_together(all: impl Iterator<Item = isize>, monitor: isize) -> bool {
+    let there = |h: &isize| {
+        let w = hwnd(*h);
+        unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor && !IsIconic(w).as_bool() && !cloaked(w) }
+    };
+    let rects: Vec<RECT> = all.filter(there).filter_map(|h| seen(hwnd(h))).collect();
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    rects.len() > 1 && unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut i) }.as_bool() && no_gaps(&rects, i.rcWork)
+}
+/// Is every part of `q` in one of these? What is narrower than a few pixels is no gap: windows do not always meet exactly.
+fn no_gaps(rects: &[RECT], q: RECT) -> bool {
+    const SLACK: i32 = 10;
+    let lines = |from: i32, to: i32, ends: &dyn Fn(&RECT) -> [i32; 2]| {
+        let mut v: Vec<i32> = rects.iter().flat_map(ends).map(|x| x.clamp(from, to)).chain([from, to]).collect();
+        v.sort_unstable();
+        v.windows(2).filter(|p| p[1] - p[0] > SLACK).map(|p| (p[0] + p[1]) / 2).collect::<Vec<_>>()
+    };
+    let (xs, ys) = (lines(q.left, q.right, &|r| [r.left, r.right]), lines(q.top, q.bottom, &|r| [r.top, r.bottom]));
+    xs.iter().all(|&x| ys.iter().all(|&y| rects.iter().any(|r| r.left <= x && x < r.right && r.top <= y && y < r.bottom)))
+}
 fn is_shell_overlay(class: &str, exe: &str) -> bool {
     if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging") {
         return true;
@@ -1093,6 +1114,20 @@ pub fn says(exe: &str, what: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_side_by_side_fill_the_screen() {
+        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let all = r(0, 0, 2560, 1380);
+        let (left, right) = (r(0, 0, 1280, 1380), r(1280, 0, 2560, 1380));
+        assert!(no_gaps(&[left, right], all));
+        assert!(!no_gaps(&[left], all), "the other half is free");
+        assert!(no_gaps(&[left, r(1284, 0, 2560, 1380)], all), "they do not meet exactly");
+        assert!(!no_gaps(&[left, r(1340, 0, 2560, 1380)], all));
+        assert!(no_gaps(&[left, r(1280, 0, 2560, 690), r(1280, 690, 2560, 1380)], all), "one of them in two");
+        assert!(!no_gaps(&[left, r(1280, 0, 2560, 690)], all));
+        assert!(no_gaps(&[left, right, r(300, 300, 900, 900)], all), "one in front of them");
+        assert!(no_gaps(&[r(-1920, 0, -960, 1040), r(-960, 0, 0, 1040)], r(-1920, 0, 0, 1040)), "on a screen to the left");
+    }
 
     #[test]
     fn a_banner_is_wider_than_the_notification_centre() {

@@ -701,7 +701,10 @@ fn bar(l: &mut List) {
     l.pick(tr("Islands"), "", &[(tr("Middle"), Layout::Middle), (tr("As in Windows"), Layout::Windows)].map(|(name, to)| (name, now == Some(to), layout(to))));
     l.pick(
         tr("Background behind the bar"),
-        tr("One strip of glass from side to side"),
+        ours(
+            "One strip of glass from side to side. When maximised: also when windows side by side fill the screen",
+            "Jeden pás skla od kraje ke kraji. Při maximalizaci: i když obrazovku zaplní okna vedle sebe",
+        ),
         picks!(cfg.bar.backing, bar.backing; tr("Off") => Backing::Off, tr("When maximised") => Backing::Filled, tr("Always") => Backing::Always),
     );
     l.toggle(tr("Lock the layout"), "", cfg.bar.locked, |c| c.bar.locked ^= true);
